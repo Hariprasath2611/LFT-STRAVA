@@ -5,7 +5,7 @@
 > **Tagline:** MOVE. TRACK. COMPETE. EVOLVE.  
 > **Target Platforms:** Android & iOS (Cross-platform mobile)  
 > **MVP Strategy:** **Hybrid MVP** (4 Outdoor GPS + 2 Indoor Manual) — *Confirmed*  
-> **Document Status:** Draft for Owner Review & Approval  
+> **Document Status:** **Ratified Baseline (2026-12-25)** — See [FINAL_PRODUCT_BASELINE.md](file:///d:/WORK/LFT-STRAVA/planning/FINAL_PRODUCT_BASELINE.md).  
 > **Scope Notice:** Planning-only specification. No application code, APIs, schemas, or dependencies are included.  
 > **Baseline Sources:** [UI_UX_AUDIT.md](file:///d:/WORK/LFT-STRAVA/planning/UI_UX_AUDIT.md), [SCREEN_INVENTORY.md](file:///d:/WORK/LFT-STRAVA/planning/SCREEN_INVENTORY.md), [DESIGN_SYSTEM_SPEC.md](file:///d:/WORK/LFT-STRAVA/planning/DESIGN_SYSTEM_SPEC.md), [USER_FLOWS.md](file:///d:/WORK/LFT-STRAVA/planning/USER_FLOWS.md), [UI_UX_GAP_ANALYSIS.md](file:///d:/WORK/LFT-STRAVA/planning/UI_UX_GAP_ANALYSIS.md), [SCREEN_TECHNICAL_MAPPING.md](file:///d:/WORK/LFT-STRAVA/planning/SCREEN_TECHNICAL_MAPPING.md), and 32 exported mockups in `UI-desing/`.
 
@@ -50,7 +50,7 @@ LFT-STRAVA is designed for **everyone**, tiered gracefully so beginners are neve
 
 | Objective ID | Objective | Proposed Metric / Target | Alignment |
 |---|---|---|---|
-| **OBJ-01** | **Reliable Activity Recording** | ≥ 99.5% of started outdoor sessions finish without app crash or data loss; 100% of completed offline sessions queue and sync upon reconnect | Core value & trust |
+| **OBJ-01** | **Reliable Activity Recording** | ≥ 99.5% end-to-end started outdoor sessions complete without crash or data loss *(active-recording engineering target: ≥ 99.8% crash-free per `NFR-REL-01`)*; 100% of completed offline sessions queue and sync upon reconnect | Core value & trust |
 | **OBJ-02** | **Fast First-Activity Activation** | ≥ 60% of newly registered users complete onboarding and start/log their first activity within 7 days | Onboarding & usability |
 | **OBJ-03** | **Hybrid Multi-Sport Adoption** | ≥ 25% of active monthly users log ≥ 2 distinct activity types across outdoor/indoor engines | Hybrid MVP validation |
 | **OBJ-04** | **Privacy & Safety Trust** | 100% of shared/feed routes obey `Hide route start and end` when enabled; zero accidental unconfirmed account deletions or location leaks | Privacy-first brand |
@@ -112,9 +112,9 @@ flowchart LR
 - **Why two engines?** Outdoor GPS activities depend on continuous location sampling, foreground/background OS services, signal-loss recovery, geospatial privacy trimming, and battery tuning. Indoor activities require fast low-friction manual entry (exercise picker, set/rep/weight logging, rest timer, pool-length/lap math) with **zero GPS lock requirements**.
 - **Shared downstream layer:** Both engines output standardized activity records consumed by Activity History, Home Dashboard, Goals, Analytics, Personal Records, Challenges *(subject to eligibility rules)*, Achievements, and Community Feed.
 
-### 6.2 In-Scope Product Modules (20 Total)
+### 6.2 In-Scope Product Modules (20 Core Modules + `Explore` Discovery)
 1. Authentication and Identity
-2. User Onboarding
+2. User Onboarding *(includes initial `Fitness goals` setup)*
 3. Fitness Profile
 4. Home Dashboard
 5. Activity Selection
@@ -122,42 +122,41 @@ flowchart LR
 7. Indoor Workout Tracking
 8. Activity History
 9. Activity Details
-10. Performance Analytics
-11. Personal Records
-12. Goals and Progress
-13. Community and Social Feed
+10. Performance Analytics *(Basic in `v1.0`; Advanced in `v1.1`)*
+11. Personal Records *(Included in `v1.0`, incl. `Longest swim`)*
+12. Goals and Progress *(Onboarding + post-onboarding dashboard)*
+13. Community and Social Feed *(includes **`Explore`: people discovery & curated routes** in `v1.0`)*
 14. Friends and Following
-15. Challenges and Leaderboards
+15. Challenges and Leaderboards *(Basic challenges in `v1.0`; advanced leaderboards in `v1.1`)*
 16. Achievements and Rewards
 17. Notifications
-18. Connected Devices
-19. Privacy and Security
-20. AI Fitness Intelligence
+18. Connected Devices *(Health step sync in `v1.1`; BLE/wearables in `Phase 2+`)*
+19. Privacy and Security *(Default `500 m`, selectable `200 m / 500 m / 1 km` masking)*
+20. AI Fitness Intelligence *(Beyond `v1.0`: `Performance score` in `v1.1`, AI coaching in `Phase 2+`)*
 
-### 6.3 Out-of-Scope for MVP (Summary — see [MVP_SCOPE.md](file:///d:/WORK/LFT-STRAVA/planning/MVP_SCOPE.md))
-- Automated wearable-based swim lap detection / open-water GPS swim mode (P2/P3)
-- Live real-time safety beacon / group live tracking (P2)
-- Full turn-by-turn route navigation & offline downloadable map tiles (P2)
-- AI-generated personalized multi-week training plans / conversational coach (P2/P3)
-- Clubs, paid subscriptions, marketplace, third-party cloud watch imports (Garmin/Coros/Polar/Strava) (P2/P3)
-- Video/media-heavy social reels or direct messaging (P3)
+### 6.3 Out-of-Scope for `v1.0` (Summary — see [MVP_SCOPE.md](file:///d:/WORK/LFT-STRAVA/planning/MVP_SCOPE.md))
+- Health step synchronization (`Apple Health` / `Health Connect`) — **`v1.1`**
+- Advanced leaderboards, expanded challenge features, interactive charts, and `Performance score` — **`v1.1`**
+- AI coaching, wearable integrations (BLE / watch clouds / auto-lap / open-water swim), advanced GPS intelligence, route navigation, offline map tiles, live safety beacon, and advanced training insights — **`Phase 2+`**
+- Clubs, paid subscriptions, marketplace, direct messaging — **`Phase 2+`**
 
 ---
 
-## 7. User Roles & Permissions Summary
+## 7. User Roles, Experience Tiers & Permissions Summary
 
-LFT-STRAVA keeps role complexity intentionally minimal (6 roles, 3 of which are progressive user capability labels sharing core authenticated permissions):
+LFT-STRAVA strictly separates **authorization roles (IAM)** from **user profile experience tiers** (`New` / `Mid` / `Pro` on `Fitness profile.png`):
 
-| Role | Description | Key Capabilities / Restrictions |
+- **IAM Authorization Roles (4):** `guest` (unauthenticated), `user` (standard authenticated account), `moderator` (UGC & flagged-entry triage), `admin` (platform operator).
+- **Profile Experience Tiers (Personalization only — zero security privilege difference):** `Registered User` (`level: new`), `Fitness Enthusiast` (`level: mid`), `Athlete` (`level: pro`).
+
+| Role / Label | Type | Key Capabilities / Restrictions |
 |---|---|---|
-| **Guest** | Unauthenticated visitor (`Splash`, `Welcome`, `Log in`, `Create account`) | View brand launch/welcome screens, initiate signup/login/password reset. Cannot access user data, record activities, or browse private/community content. |
-| **Registered User** | Any authenticated account (default; typically `Level: New`) | Full access to core recording (6 Hybrid MVP activities), own history, goals, basic analytics, privacy controls, data export, account deletion, social actions (respecting others' privacy), joining eligible challenges. |
-| **Fitness Enthusiast** | Progressive athlete profile tier (`Level: Mid` — *same permission boundary as Registered User*) | Identical security permissions; enables future personalized dashboard widgets, challenge recommendations, and trend targets tuned to intermediate volume. |
-| **Athlete** | Progressive athlete profile tier (`Level: Pro` — *same permission boundary as Registered User*) | Identical security permissions; enables future advanced analytics/sensor views and competitive benchmarks without granting special admin/moderation power. |
-| **Community Moderator** | Trusted LFT staff / delegated reviewer (internal tool / scoped panel) | Review reported posts, comments, profiles, and flagged suspicious leaderboard entries; hide/remove policy-violating content; escalate repeat offenders; **cannot** view private/masked home start/end coordinates or delete user accounts. |
-| **Platform Administrator** | Internal LuminaryForge Tech operator (least-privilege backend access) | Manage challenge catalog, badge definitions, platform configuration, moderator assignments, account suspension/appeals, GDPR/data-deletion fulfillment, and audit logs. Private health/location payloads remain strictly access-controlled and audited. |
-
-> **Design Note:** `Registered User`, `Fitness Enthusiast`, and `Athlete` map directly to the `New`, `Mid`, and `Pro` experience tiers observed on `Fitness profile.png` — they affect **experience personalization**, not security privilege levels, keeping authorization simple and safe.
+| **Guest** (`guest`) | IAM Role | View `Splash`/`Welcome`/Auth screens, initiate signup/login/password reset. Cannot access user data, record activities, or browse private/community content. |
+| **Registered User** (`user`, `level: new`) | IAM Role + Tier | Full access to core recording (6 Hybrid MVP activities), own history, goals, basic analytics/PRs, Explore, privacy controls, data export (`v1.1`), account deletion, social actions (respecting privacy), basic challenges. |
+| **Fitness Enthusiast** (`user`, `level: mid`) | IAM Role + Tier | Identical security permissions to `Registered User`; supports future intermediate personalization. |
+| **Athlete** (`user`, `level: pro`) | IAM Role + Tier | Identical security permissions to `Registered User`; supports future competitive personalization without granting moderator/admin rights. |
+| **Community Moderator** (`moderator`) | IAM Role | Review reported posts, comments, profiles, and flagged entries; hide/remove violating content; **cannot** view masked home coordinates, adjudicate own entries, or delete user accounts. |
+| **Platform Administrator** (`admin`) | IAM Role | Manage challenge catalog, badge definitions, configuration, moderator assignments, suspensions/appeals, account-deletion fulfillment, and audit logs. Private health/location payloads remain strictly access-controlled and audited. |
 
 ---
 

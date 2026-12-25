@@ -2,7 +2,7 @@
 
 > **Product:** LFT-STRAVA — LuminaryForge Tech (LFT)  
 > **Confirmed Strategy:** **HYBRID MVP** (Outdoor GPS: Running, Walking, Cycling, Hiking | Indoor Manual: Gym, Swimming)  
-> **Status:** Draft for Owner Approval  
+> **Status:** **Ratified by Product Owner (2026-12-25)** — Consolidated in [FINAL_PRODUCT_BASELINE.md](file:///d:/WORK/LFT-STRAVA/planning/FINAL_PRODUCT_BASELINE.md).  
 
 ---
 
@@ -35,25 +35,25 @@ Every feature is evaluated against six guiding product principles:
 | # | Module | **P0 — Essential for MVP** | **P1 — Important Enhancement** | **P2 — Phase 2** | **P3 — Future** |
 |---:|---|---|---|---|---|
 | 1 | **Authentication & Identity** | Email/password signup & login, password visibility, Forgot/Reset password, Change password, session refresh, logout w/ unsynced check, **in-app account deletion**, Google Sign-In & Sign in with Apple *(iOS parity)* | Email verification reminder, account-linking prompt for matching OAuth emails | Biometric app unlock (`Face ID` / `Touch ID`), active device/session management | Passkeys / SSO / enterprise team accounts |
-| 2 | **User Onboarding** | `Splash` auth-gate (fixed contrast), `Welcome`, `Fitness profile` (tier, units, preferred sports, pre-filled name), `Permissions` primer + Location-denied recovery | Step progress indicator, `Skip` controls, contextual Day-1 coaching tooltips | Personalized starter goal suggestions based on level | Guided interactive first-workout walkthrough |
+| 2 | **User Onboarding** | `Splash` auth-gate (fixed contrast), `Welcome`, `Fitness profile` (tier, units, preferred sports, pre-filled name), **initial `Fitness goals` setup (skippable)**, `Permissions` primer + Location-denied recovery | Step progress indicator, contextual Day-1 coaching tooltips | Personalized starter goal suggestions based on level | Guided interactive first-workout walkthrough |
 | 3 | **Fitness Profile** | Own profile view (`Profile`), `Edit profile` (name, username, bio, avatar w/ monogram fallback), `km`/`mi` conversion, `Settings` gear icon | Avatar crop/zoom tool, email change re-verification banner, unsaved-change dialog | Bio links, favorite gear (shoes/bikes) tracking | Athlete verification / coach profiles |
-| 4 | **Home Dashboard** | Weekly summary hero card, active time & count across all 6 sports, latest activity card, quick-start / `Record` tab, cached offline load, Day-1 empty state, bell icon & history entry | Daily steps card (once Health sync enabled), suggested challenge card, analytics teaser | Customizable dashboard card order | Adaptive home widgets (iOS/Android home screen) |
+| 4 | **Home Dashboard** | Weekly summary hero card, active time & count across all 6 sports, latest activity card, suggested challenge preview card, quick-start / `Record` tab, cached offline load, Day-1 empty state, bell icon & history entry | Daily steps card *(enabled in `v1.1` with Health sync)*, analytics teaser polish | Customizable dashboard card order | Adaptive home widgets (iOS/Android home screen) |
 | 5 | **Activity Selection** | Dual-engine 2×3 picker (4 Outdoor GPS + 2 Indoor Manual) w/ icons, contextual GPS readiness (outdoor only), close/back button, remember last sport | Sport-specific quick settings shortcut | Pre-workout BLE sensor status pill | Custom activity types (e.g., yoga, rowing, trail run) |
 | 6 | **Outdoor GPS Tracking** | **Running, Walking, Cycling, Hiking** GPS engines; live timer/distance/pace or speed/elevation; pause/resume; `GPS signal lost` recovery; background tracking (Foreground Service / Live Activity); screen lock; **confirm/hold to finish + discard**; crash-resilient local log; offline save & retry queue; summary | Auto-pause toggle, audio lap cues (`Every 1 km`), full-screen interactive map mode, share-card preview | Route-following overlay, offline map tile downloads, live safety beacon | Turn-by-turn voice navigation, group live tracking |
 | 7 | **Indoor Workout Tracking** | **Gym** (manual session, exercise picker + custom exercises, sets, reps, weight, rest timer, duration, edit/delete) & **Swimming** (pool session, pool length, lap counter, auto distance, duration, edit/delete); 100% offline & zero GPS | Pre-built workout templates (Gym), rest timer background notification, stroke-type tags (Swim) | Superset/circuit grouping, plate calculator, BLE HR overlay during indoor sessions | Wearable auto-rep/auto-lap detection, pool watch sync, form-check CV |
 | 8 | **Activity History** | Chronological merged list (synced + local `pending`/`failed`), sport-type filter chips, manual `Retry sync`, pagination | Date range picker, search by title/notes, bulk sync status view | Calendar / heatmap view, gear filter | Export individual GPX/TCX directly from history |
-| 9 | **Activity Details** | Back/overflow header, sport-specific layout (route+splits for GPS; exercises/sets for Gym; pool/laps for Swim), **all splits** shown, edit title/notes/privacy, delete w/ confirmation, PR tag | Interactive pace/elevation charts w/ axes & tooltips, route zoom & privacy preview (*"What others see"*), custom share card | Comparison against previous run on same route, perceived-effort notes | GPX file import/export, photo gallery attachments |
-| 10 | **Performance Analytics** | Basic `Week` / `Month` segmented KPI summary (total duration, workout count, distance) across all 6 sports | Interactive bar charts w/ real data/axes/tooltips, sport-specific filter, Gym volume trend | `Year` view, period-over-period comparisons (`+12% vs last month`), training-load zones | Predictive race-time estimates, seasonal macrocycles |
-| 11 | **Personal Records** | Auto-detect & display core PRs (`1 km`, `5 km`, `10 km`, longest run/walk/ride/hike/swim) w/ units, date, and source activity link; recompute on delete | Gym PRs (heaviest weight / est. 1RM per exercise), sport-filtered PR view | Segment / route PRs, rolling best efforts | Age-group & global percentile benchmarks |
-| 12 | **Goals and Progress** | View active goals (`Weekly distance`, `Monthly workouts`, `Custom time/distance`), progress bars w/ units, **Create / Edit / Delete Goal** sheet | `Daily steps` goal (linked to Health sync), near-completion nudges | Streak-protection rest days, adaptive goal suggestions | Shared friend/family accountability goals |
-| 13 | **Community & Social Feed** | Paginated feed w/ `Feed` / `Friends` / `Challenges` sub-tabs, **3 separate interactive buttons** (`Like`, `Comment`, `Share`), `Comments and reactions` thread (`Like`/`Fire`/`Clap`), delete own comment, **Report / Block** moderation, masked routes, timestamps | Rich route thumbnail snapshots, optimistic reaction queue, keyboard-safe composer polish, empty feed discovery | Activity photos, `@mentions`, reply threading, mute user | Clubs/local groups, event RSVPs, moderated community boards |
-| 14 | **Friends & Following** | People search, `Following` / `Followers` toggle, explicit follow/follow-back buttons, private-profile follow request approval, block list | Public / Friend Profile screen, suggested friends | QR-code / invite-link friend add | Contacts matching (opt-in hashed), club teammate discovery |
-| 15 | **Challenges & Leaderboards** | *(See rationale below)* Basic catalog view, join/leave, progress bar w/ units, leaderboard w/ highlighted `You` row, `Show on leaderboards` privacy enforcement | Filters (`Active`/`Joined`/`Upcoming`/`Completed`), `Friends` vs `All` leaderboard scope, rules modal, daily pace chart & needed/day math | User-created private friend challenges, team challenges | Sponsored brand challenges, physical/partner rewards |
+| 9 | **Activity Details** | Back/overflow header, sport-specific layout (route+splits for GPS; exercises/sets for Gym; pool/laps for Swim), **all splits** shown, **static labeled pace/elevation charts (w/ axes & units)**, edit title/notes/privacy, delete w/ confirmation, PR tag | Interactive pace/elevation charts w/ tap tooltips & zoom, route zoom & privacy preview (*"What others see"*), custom share card | Comparison against previous run on same route, perceived-effort notes | GPX file import/export, photo gallery attachments |
+| 10 | **Performance Analytics** | **Basic `Week` / `Month` segmented KPI summary** (duration, workout count, distance) across all 6 sports + **static labeled charts (w/ axes & units)** | Advanced analytics, interactive bar charts w/ tap tooltips, sport-specific filter, Gym volume trend | `Year` view, period-over-period comparisons (`+12% vs last month`), training-load zones | Predictive race-time estimates, seasonal macrocycles |
+| 11 | **Personal Records** | Auto-detect & display core PRs (`1 km`, `5 km`, `10 km`, longest run/walk/ride/hike/**swim**) w/ units, date, and source activity link; recompute on delete | Gym PRs (heaviest weight / est. 1RM per exercise), sport-filtered PR view | Segment / route PRs, rolling best efforts | Age-group & global percentile benchmarks |
+| 12 | **Goals and Progress** | **Available during onboarding AND post-onboarding dashboard**; view active goals (`Weekly distance`, `Monthly workouts`, `Custom time/distance`), progress bars w/ units, **Create / Edit / Delete Goal** sheet | `Daily steps` goal *(enabled in `v1.1` with Health step sync)*, near-completion nudges | Streak-protection rest days, adaptive goal suggestions | Shared friend/family accountability goals |
+| 13 | **Community & Social Feed** | Paginated feed w/ `Feed` / `Friends` / `Challenges` sub-tabs, **3 separate interactive buttons** (`Like`, `Comment`, `Share`), `Comments and reactions` thread (`Like`/`Fire`/`Clap`), delete own comment, **Report / Block** moderation, masked routes, timestamps; **`Explore` people discovery & curated routes** | Rich route thumbnail snapshots, optimistic reaction queue, keyboard-safe composer polish, empty feed discovery, full nearby route discovery | Activity photos, `@mentions`, reply threading, mute user, route navigation | Clubs/local groups, event RSVPs, moderated community boards |
+| 14 | **Friends & Following** | People search (also via `Explore`), `Following` / `Followers` toggle, explicit follow/follow-back buttons, private-profile follow request approval, block list | Public / Friend Profile screen, suggested friends | QR-code / invite-link friend add | Contacts matching (opt-in hashed), club teammate discovery |
+| 15 | **Challenges & Leaderboards** | **Basic challenges** (`50 km December`-style catalog, join/leave, progress bar w/ units, eligible-sport rollup, basic participant standing w/ `You` highlight & `Show on leaderboards` privacy) | **Advanced leaderboards** (`Friends` vs `All` scope, podium/filters, pagination), expanded challenge features (filters: `Active`/`Joined`/`Upcoming`/`Completed`, rules modal, daily pace chart & needed/day math) | User-created private friend challenges, team challenges | Sponsored brand challenges, physical/partner rewards |
 | 16 | **Achievements & Rewards** | Core earned milestone badges (`First 5 km`, `First workout`, `7-day streak`, `100 km total`, finisher badge) w/ icons, dates, `Records` link (fixed crop artifact) | Locked / in-progress preview badges, unlock celebration modal | Tiered bronze/silver/gold badges, multi-sport streak badges | Seasonal badge collections, shareable trophy case |
 | 17 | **Notifications** | `Home` bell icon + unread badge, unified inbox merging **local offline `Sync pending` card**, read/unread indicator, timestamps, safe deep links, global `Notifications` toggle | Push delivery (FCM/APNs), `Mark all read`, per-category toggles (Social / Goals / Challenges) | Digest summaries (weekly recap push), quiet hours | Smart contextual timing (best time to work out) |
-| 18 | **Connected Devices** | `Apple Health` / `Health Connect` status card w/ step-sync connect/disconnect & deduplication *(or clean P1 if timeline tight — see note)* | Manual `Sync now`, last-synced timestamp, status dots, OS revocation recovery card | **BLE pairing & scan** (`Heart rate strap`, cycling cadence/speed sensors), live HR metric card | Cloud wearable sync (**Garmin, Polar, Coros, Fitbit, Apple Watch / Wear OS companion apps**) |
-| 19 | **Privacy & Security** | Default `Activity visibility` (`Everyone`/`Followers only`/`Only me`), **`Hide route start and end`** (server-side masking), `Show on leaderboards`, `Public profile`, native Switch controls, `Reduce motion`, **Terms/Privacy Policy**, **Delete Account** | **User Data Export** (JSON/CSV/GPX), custom masking radius picker, *"Preview masked route"*, blocked-users UI | Granular per-metric hiding (hide pace/HR/map separately), stealth/vacation mode | End-to-end encrypted private journal entries |
-| 20 | **AI Fitness Intelligence** | **`Experimental` label + *"Not a medical measure."* disclaimer** + insufficient-data empty state *(only if `Performance` screen ships in MVP)* | Rule-based `Performance score` (deterministic, explainable), 6-week consistency & distance trend, `"How is this calculated?"` sheet | Personalized multi-sport load balance, rule-based easy/hard balance tips | Adaptive multi-week training plans, conversational AI fitness coach (validated, opt-in) |
+| 18 | **Connected Devices** | *(UI slot deferred or hidden until `v1.1`)* | **Health step synchronization** (`Apple Health` / `Health Connect`), manual `Sync now`, last-synced timestamp, status dots, deduplication & revocation recovery | **BLE pairing & scan** (`Heart rate strap`, cycling cadence/speed sensors), live HR metric card | Cloud wearable sync (**Garmin, Polar, Coros, Fitbit, Apple Watch / Wear OS companion apps**) |
+| 19 | **Privacy & Security** | Default `Activity visibility` (`Everyone`/`Followers only`/`Only me`), **`Hide route start and end`** (server-side masking, **default `500 m`, user-selectable `200 m / 500 m / 1 km`**), `Show on leaderboards`, `Public profile`, native Switch controls, `Reduce motion`, **Terms/Privacy Policy**, **Delete Account** | **User Data Export** (JSON/CSV/GPX), *"Preview masked route"*, blocked-users UI | Granular per-metric hiding (hide pace/HR/map separately), stealth/vacation mode | End-to-end encrypted private journal entries |
+| 20 | **AI Fitness Intelligence** | **Feature-flagged / deferred beyond `v1.0`** *(if previewed later, always show `Experimental` + *"Not a medical measure."*)* | Rule-based **`Performance score · Experimental`** (deterministic, explainable), 6-week consistency & distance trend, `"How is this calculated?"` sheet | **AI coaching**, advanced training insights, multi-sport load balance | Adaptive multi-week training plans, conversational AI fitness coach (validated, opt-in) |
 
 ---
 
@@ -73,29 +73,33 @@ Every feature is evaluated against six guiding product principles:
 
 ## 5. MVP Release Boundaries
 
-### Included in MVP Release (`v1.0` — P0)
-- Email/password auth + OAuth (Google & Apple) + Forgot/Change password + Account Deletion
-- Onboarding (`Splash`, `Welcome`, `Fitness profile`, `Permissions` + denied recovery)
+### Included in MVP Release (`v1.0` — Ratified P0)
+- Email/password auth + **Google and Apple OAuth** + Forgot/Change password + Account Deletion
+- Onboarding (`Splash`, `Welcome`, `Fitness profile`, **initial `Fitness goals` setup**, `Permissions` + denied recovery)
 - `Home` dashboard (all 6 sports aggregated) + `Notifications` inbox (with offline sync merge)
 - `Choose activity` dual-engine router
-- **Outdoor GPS Engine:** Running, Walking, Cycling, Hiking (background, screen lock, GPS loss recovery, crash recovery, offline save/sync, confirm finish/discard, summary)
+- **Outdoor GPS Engine:** Running, Walking, Cycling, Hiking (background, screen lock, GPS loss recovery, crash recovery, offline save/sync, confirm finish/discard, summary; *minimum iOS version & Live Activity fallback pending technical evaluation*)
 - **Indoor Manual Engine:** Gym (exercises/sets/reps/weight/rest timer) & Swimming (pool length/laps/distance/duration) — offline-first
-- `Activity History` list + `Activity Details` (sport-appropriate, full splits, edit/delete/privacy)
-- Basic `Analytics` (`Week`/`Month`), core `Personal Records`, `Goals` (view + add/edit/delete), core `Achievements`
-- Core `Community` (feed w/ 3 separate buttons, comments/reactions, friends/following, Report/Block)
-- Core `Challenges` (join, progress, leaderboard w/ `You` highlight & privacy enforcement)
-- `Privacy` & `Settings` (visibility, server-side route masking, units, `Reduce motion`, Terms/Privacy)
-- Basic Health platform step sync (`Apple Health` / `Health Connect`) — *note: confirm P0 vs P1 in `PRODUCT_DECISIONS.md`*
+- `Activity History` list + `Activity Details` (sport-appropriate, full splits, static labeled charts w/ axes & units, edit/delete/privacy)
+- **Basic `Analytics`** (`Week`/`Month`, static labeled charts) + **Core `Personal Records`** (incl. `Longest swim`) + **`Goals`** (onboarding + dashboard CRUD) + Core `Achievements`
+- Core `Community` (social feed w/ 3 separate buttons, comments/reactions, friends/following, Report/Block)
+- **Basic `Challenges`** (catalog, join/leave, progress bar w/ units, basic standings w/ privacy enforcement)
+- **`Explore`** (**people discovery and curated routes**)
+- `Privacy` & `Settings` (visibility, server-side route masking **default `500 m`, selectable `200 m / 500 m / 1 km`**, `km`/`mi` & `kg`/`lb`, `Reduce motion`, Terms/Privacy, account management)
 
-### Explicitly Excluded from MVP Release (`v1.0`)
-- ❌ BLE heart-rate strap / cadence sensor live streaming (P2)
-- ❌ Automated watch swim-lap detection / gym auto-rep detection (P2/P3)
-- ❌ Third-party wearable cloud sync (Garmin, Polar, Coros, Fitbit, Strava import) (P3)
-- ❌ Turn-by-turn route navigation & offline downloadable map tiles (P2)
-- ❌ Live safety beacon / real-time location sharing with friends (P2)
-- ❌ AI-generated personalized multi-week training plans or chat coach (P2/P3)
-- ❌ Clubs, events, direct messaging, paid subscriptions, or marketplace (P2/P3)
-- ❌ Activity video uploads or complex social algorithms (P3)
+### Deferred to `v1.1` (Fast-Follow P1)
+- Health step synchronization (`Apple Health` / `Health Connect`) & `Daily steps` UI
+- Advanced leaderboards & expanded challenge features
+- Advanced analytics, interactive tooltip charts & deterministic `Performance score · Experimental`
+- Remote push delivery (FCM/APNs) & Data Export (JSON/CSV/GPX)
+
+### Explicitly Excluded from `v1.0` & `v1.1` (`Phase 2+`)
+- ❌ AI coaching & advanced training insights (`Phase 2+`)
+- ❌ Wearable integrations: BLE heart-rate/cadence sensors & third-party watch clouds (`Garmin`, `Polar`, `Coros`, `Fitbit`, `Apple Watch` / `Wear OS`) (`Phase 2+`)
+- ❌ Advanced GPS intelligence, route navigation & offline downloadable map tiles (`Phase 2+`)
+- ❌ Automated watch swim-lap detection / gym auto-rep detection / open-water GPS swim (`Phase 2+`)
+- ❌ Live safety beacon / group live tracking (`Phase 2+`)
+- ❌ Clubs, events, direct messaging, paid subscriptions, or marketplace (`Phase 2+`)
 
 ---
 

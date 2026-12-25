@@ -19,7 +19,7 @@
 - **Functional Requirements:**
   - `FR-AUTH-01`: Allow email/password registration with format & password-strength validation and unique email enforcement.
   - `FR-AUTH-02`: Allow email/password sign-in with generic error messaging (*avoid leaking whether an email exists*).
-  - `FR-AUTH-03`: Support Google Sign-In and Sign in with Apple across auth entry points *(see decision D-04 on `Create account.png` parity)*.
+  - `FR-AUTH-03`: Support **Google Sign-In and Sign in with Apple** across both Login and Signup entry points (`CONF-10`).
   - `FR-AUTH-04`: Provide password recovery (`Forgot password` → reset flow) and authenticated `Change password`.
   - `FR-AUTH-05`: Automatically refresh expired access tokens seamlessly when online; preserve local queued activities if re-auth is required.
   - `FR-AUTH-06`: Warn users before `Log out` if unsynced offline activities exist in the local queue.
@@ -31,7 +31,7 @@
 ### Module 2: User Onboarding (`ONB`)
 - **Purpose:** Guide new users from first launch through profile setup, goal awareness, and permission priming without friction.
 - **Target Users:** Guest / newly registered users.
-- **Features:** Branded `Splash` auth-gate, `Welcome` landing screen, `Set up your profile` step, permission primer (`Before you start`), optional onboarding progress indicator & skip controls, *(pending confirmation: `Fitness goals.png` step placement)*.
+- **Features:** Branded `Splash` auth-gate, `Welcome` landing screen, `Set up your profile` step, **initial `Fitness goals` setup step (skippable, `CONF-09`)**, permission primer (`Before you start`), onboarding progress indicator.
 - **User Actions:** Tap `Get started` or `Log in`, enter profile basics, skip optional steps, grant or defer OS permissions.
 - **Inputs / Outputs:** *Inputs:* Auth state, experience tier, preferred sports, units, OS permission responses. *Outputs:* Completed onboarding flag, initial user preferences, persisted permission status.
 - **Dependencies:** `AUTH`, `PROF`, OS permission frameworks (`Location`, `Notifications`, `Health`).
@@ -101,7 +101,7 @@
 ### Module 6: Outdoor GPS Tracking (`ACT-OUT`)
 - **Purpose:** Reliably record outdoor distance, route, duration, pace/speed, elevation, and splits using device GPS — resilient to signal loss, backgrounding, crashes, and offline conditions.
 - **Target Users:** Beginners to Pro Athletes (`Running`, `Walking`, `Cycling`, `Hiking`).
-- **Features:** Live elapsed timer (tabular numerals), moving vs. elapsed time tracking, GPS accuracy indicator (`±m`), live route map & breadcrumb polyline, pause/resume (with pause duration timer), optional auto-pause, `GPS signal lost` recovery screen, screen-lock control (prevents sweat taps), hold-to-finish / confirmation dialog, Android foreground service notification, iOS Live Activity / Dynamic Island, crash-resilient local write log, offline recording & sync queue, post-workout summary & save/discard/share.
+- **Features:** Live elapsed timer (tabular numerals), moving vs. elapsed time tracking, GPS accuracy indicator (`±m`), live route map & breadcrumb polyline, pause/resume (with pause duration timer), optional auto-pause, `GPS signal lost` recovery screen, screen-lock control (prevents sweat taps), finish confirmation dialog (or press-and-hold), Android foreground service notification, iOS Live Activity / Dynamic Island *(subject to `Q-18` minimum iOS deployment target technical evaluation & fallback behavior)*, crash-resilient local write log, offline recording & sync queue, post-workout summary & save/discard/share.
 - **User Actions:** Start, monitor live metrics/map, lock/unlock controls, pause, resume, finish (confirmed), save or discard, share.
 - **Inputs / Outputs:** *Inputs:* Periodic GPS coordinates (lat, lng, alt, accuracy, timestamp, speed), pause/resume events, activity type. *Outputs:* Crash-safe local telemetry log, completed activity record with polyline, splits, elevation gain, avg/current pace & speed, est. calories, PR highlight.
 - **Dependencies:** `SEL`, `PRIV` (masking defaults), `HIST`, `PR`, `CHAL`, `GOAL`, `ACH`, Map SDK, Location OS services.
@@ -208,7 +208,7 @@
 ### Module 12: Goals and Progress (`GOAL`)
 - **Purpose:** Help users set realistic personal fitness targets and track live progress across daily, weekly, monthly, and custom performance goals.
 - **Target Users:** Beginners, Fitness Enthusiasts, Athletes.
-- **Features:** Active goals list (`Daily steps`, `Weekly distance`, `Monthly activities`, `Custom time/distance target`), progress bars with percentages & units, **Create Goal** / **Edit Goal** / **Delete Goal** modal sheet *(missing UI gap)*, goal-completion celebration/notification, unit conversion.
+- **Features:** Active goals list (`Weekly distance`, `Monthly activities`, `Custom time/distance target`; `Daily steps` enabled in `v1.1` w/ Health step sync), progress bars with percentages & units, **available both during onboarding (starter setup) AND post-onboarding dashboard (`CONF-09`)**, **Create Goal** / **Edit Goal** / **Delete Goal** modal sheet *(missing UI gap)*, goal-completion celebration/notification, unit conversion.
 - **User Actions:** View goal progress, add goal, edit target, delete goal, receive near-completion nudges.
 - **Inputs / Outputs:** *Inputs:* Goal type, target value, timeframe, eligible sport(s). *Outputs:* Live completion percentage, remaining target, status (`in_progress`, `achieved`, `missed`).
 - **Dependencies:** `ACT-OUT`, `ACT-IN`, `DEV` (step sync), `NOTIF`.
@@ -224,7 +224,7 @@
 ### Module 13: Community and Social Feed (`SOC`)
 - **Purpose:** Foster motivation and accountability through friends' shared activities, reactions, comments, and sharing — while keeping privacy and safety central.
 - **Target Users:** Registered User, Fitness Enthusiast, Athlete, Community Moderator.
-- **Features:** Sub-navigation tabs (`Feed` / `Friends` / `Challenges`), paginated friend activity cards (avatar, timestamp, sport icon, summary metrics, **privacy-masked** route thumbnail where applicable), **3 separate interactive buttons** (`Like/React`, `Comment`, `Share` — fixing `C-02`), multi-reaction thread (`Likes`, `Fire`, `Claps` w/ active state), comment composer & thread, delete own comment, report/block/mute menu, pull-to-refresh, empty state.
+- **Features:** Sub-navigation tabs (`Feed` / `Friends` / `Challenges`), paginated friend activity cards (avatar, timestamp, sport icon, summary metrics, **privacy-masked** route thumbnail where applicable), **3 separate interactive buttons** (`Like/React`, `Comment`, `Share` — fixing `C-02`), multi-reaction thread (`Likes`, `Fire`, `Claps` w/ active state), comment composer & thread, delete own comment, report/block/mute menu, pull-to-refresh, empty state. **`Explore` (`v1.0`, `CONF-14`):** People discovery search + curated route listings (`Riverside loop`, `Hill climb`).
 - **User Actions:** Browse feed, toggle reactions, open thread, post/delete own comment, share post, report/block abusive content/users.
 - **Inputs / Outputs:** *Inputs:* Viewer social graph, reaction type, comment text, report reason. *Outputs:* Authorized feed items (respecting visibility & route masking), updated counts, moderation tickets.
 - **Dependencies:** `FRD`, `PRIV`, `DET`, `NOTIF`, Moderation tooling.
@@ -326,7 +326,7 @@
 ### Module 19: Privacy and Security (`PRIV`)
 - **Purpose:** Protect user location, personal data, social boundaries, and settings through transparent privacy-by-default controls.
 - **Target Users:** All authenticated users; Community Moderator & Platform Admin (enforcement boundaries).
-- **Features:** Default `Activity visibility` picker (`Everyone`, `Followers only`, `Only me`), `Hide route start and end` toggle (with documented radius, e.g., configurable `200 m–1 km` — recommend `500 m` default), `Show on leaderboards` toggle, `Public profile` toggle, per-activity visibility override, `Reduce motion` accessibility toggle, **Data export**, **Delete account**, **Terms & Privacy Policy** links, blocked users list, `Save privacy settings` confirmation.
+- **Features:** Default `Activity visibility` picker (`Everyone`, `Followers only`, `Only me`), `Hide route start and end` toggle (**default `500 m`, user-selectable `200 m`, `500 m`, or `1 km`**, `CONF-13`), `Show on leaderboards` toggle, `Public profile` toggle, per-activity visibility override, `Reduce motion` accessibility toggle, **Data export (`v1.1`)**, **Delete account (`v1.0`)**, **Terms & Privacy Policy**, blocked users list, `Save privacy settings` confirmation.
 - **User Actions:** Choose default visibility, toggle route masking/leaderboard/public profile, adjust per-activity privacy, export own data, delete account, manage blocked users.
 - **Inputs / Outputs:** *Inputs:* Privacy flags, masking radius, visibility tier. *Outputs:* Persisted server-enforced privacy rules, downloadable export archive, account deletion confirmation.
 - **Dependencies:** `ACT-OUT`, `DET`, `SOC`, `CHAL`, `FRD`, `AUTH`.
@@ -343,7 +343,7 @@
 
 ### Module 20: AI Fitness Intelligence (`AI`)
 - **Purpose:** Transform recorded training history into understandable, encouraging, **transparent, and non-medical** performance scores and coaching insights.
-- **Target Users:** Fitness Enthusiasts, Athletes, motivated Beginners (gracefully hidden/explained until baseline exists).
+- **Target Users:** Fitness Enthusiasts, Athletes, motivated Beginners *(feature-flagged beyond `v1.0`: rule-based `Performance score` in `v1.1`; advanced AI coaching & insights in `Phase 2+`, `CONF-16`)*.
 - **Features:** `Performance score · Experimental` (0–100 composite estimate from pace/consistency), amber `#FFB547` experimental badge, explicit *"Not a medical measure."* disclaimer, `Consistency` bar (`4 of 5 planned days`), `Weekly distance` 6-week trend chart, rule-based `Training insight` card, `"How is this calculated?"` methodology modal (P1), **future P2/P3:** adaptive training plans, recovery guidance, personalized AI coach chat, multi-sport load balance.
 - **User Actions:** View score/trend/insight, inspect calculation explanation, tap `View personal records`.
 - **Inputs / Outputs:** *Inputs:* Rolling 4–6 weeks of completed activities (pace, duration, consistency, planned days). *Outputs:* Score estimate (or `"Not enough data yet"`), trend chart, non-medical coaching tip.
@@ -369,7 +369,7 @@
 | 3 | `Create account.png` | `AUTH` | Submit registration | Validate & create account | User registration API | Store tokens securely | None | `Welcome`, `Log in`, `Fitness profile` |
 | 4 | `Log in.png` | `AUTH` | Email/OAuth login, `Forgot password` | Authenticate user | Login / OAuth / Reset APIs | Store tokens securely | None | `Welcome`, `Create account`, `Home` |
 | 5 | `Fitness profile.png` | `ONB`, `PROF` | Set photo, name, level, sports, goal, units | Initial profile capture | Profile update & avatar upload | Draft cache, unit preference | Camera / Photo Library | `Create account`, `Fitness goals`, `Permissions` |
-| 6 | `Fitness goals.png`\* | `GOAL` *(or `ONB`)* | View goals, tap `Add a goal` | Track goal progress | Goals CRUD & progress calc | Cached goals | Health step read | `Fitness profile`, `Home`, `Permissions` |
+| 6 | `Fitness goals.png` | `ONB`, `GOAL` | View goals, tap `Add a goal` | Track goal progress (**onboarding + dashboard**, `CONF-09`) | Goals CRUD & progress calc | Cached goals | Health step read (`v1.1`) | `Fitness profile`, `Home`, `Permissions` |
 | 7 | `Permissions.png` | `ONB`, `PRIV` | Tap `Allow access` / `Not now` | Prime & request OS permissions | Onboarding flag (optional) | Primer-shown flag | Location, Notifications, Health | `Fitness profile`, `Home`, `GPS signal lost` |
 | 8 | `Home.png` | `HOME` | View stats, tap card/tab/CTA | Dashboard aggregation | Home summary aggregation API | Stale-while-revalidate snapshot | Health steps (optional) | `Choose activity`, `Activity details`, `Challenge details`, `Notifications`, `Analytics`, `Profile` |
 | 9 | `Choose activity.png` | `SEL` | Pick 1 of 6 sports, start | Dual-engine router + GPS check | Default preference (optional) | Last-selected sport | Location (outdoor 4 only) | `Home`, `Live tracking`, *(Indoor tracker missing)* |
@@ -378,7 +378,7 @@
 | 12 | `GPS signal lost.png` | `ACT-OUT` | Wait, `Pause`, `Finish activity` | Handle drop & recovery | None | Log gap markers, keep timer | Location accuracy listener | `Live tracking`, `Paused`, `Permissions` |
 | 13 | `Activity summary.png` | `ACT-OUT` | Review, `Save activity`, `Share` | Post-workout stats & save | Activity ingestion + PR trigger | Offline-first upload queue | None (OS Share Sheet) | `Live tracking`, `Paused`, `Activity details`, `Home` |
 | 14 | `Activity details.png` | `DET` | Inspect route, charts, splits, PR | Full workout breakdown | Activity detail/edit/delete | Cached details & polyline | None | `Activity summary`, `Home`, `Profile`, `Personal records` |
-| 15 | `Explore.png` | `SOC` / `ACT-OUT` | Search routes/people, browse | Route discovery & search | Route & user search APIs | Cached route geometry | Foreground Location (nearby) | `Home`, `Friends`, `Choose activity` |
+| 15 | `Explore.png` | `SOC` / `Explore` (`CONF-14`) | Search people & browse curated routes | **People discovery & curated routes (`v1.0`)** | User search & curated routes APIs | Cached curated route previews | Optional location (nearby, `v1.1+`) | `Home`, `Friends`, `Choose activity` |
 | 16 | `Analytics.png` | `ANLY` | Toggle `Week`/`Month`, view charts | Multi-period aggregation | Training analytics API | Cached summaries | None | `Home`, `Performance intelligence`, `Personal records` |
 | 17 | `Performance intelligence.png` | `AI` | Read score/insight, open PRs | Experimental score & tips | Scoring & insight engine | Cached score + disclaimer | None | `Analytics`, `Personal records`, `Home` |
 | 18 | `Personal records.png` | `PR` | View PR cards across sports | Best-record tracking | PR engine API | Cached PR table | None | `Performance intelligence`, `Achievements`, `Activity details` |
