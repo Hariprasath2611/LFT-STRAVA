@@ -61,7 +61,7 @@ Design a **cost-conscious, offline-first, privacy-by-design, modular monolith** 
 | [TECHNOLOGY_EVALUATION.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/TECHNOLOGY_EVALUATION.md) | Alternatives, trade-offs, lock-in, pricing caveats, recommendations |
 | [MOBILE_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/MOBILE_ARCHITECTURE.md) | React Native / Expo Dev Builds, dual engines, Android/iOS platform matrix |
 | [BACKEND_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/BACKEND_ARCHITECTURE.md) | Modular monolith modules, workers, domain events, scalability |
-| [DATABASE_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/DATABASE_ARCHITECTURE.md) *(see `architecture/DATABASE_ARCHITECTURE.md`)* | Logical model, PostgreSQL + PostGIS, indexing, retention, backups |
+| [DATABASE_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/DATABASE_ARCHITECTURE.md) | Logical model, PostgreSQL + PostGIS, indexing, retention, backups |
 | [OFFLINE_SYNC_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/OFFLINE_SYNC_ARCHITECTURE.md) | SQLite WAL, sync queue, idempotency, retries, crash recovery |
 | [GPS_AND_MAPS_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/GPS_AND_MAPS_ARCHITECTURE.md) | Sampling, filtering, elevation, map SDK comparison, masking pipeline |
 | [SECURITY_AND_AUTH_ARCHITECTURE.md](file:///d:/WORK/LFT-STRAVA/planning/architecture/SECURITY_AND_AUTH_ARCHITECTURE.md) | Email + Google + Apple auth, tokens, 4 IAM roles, privacy, audit logs |
