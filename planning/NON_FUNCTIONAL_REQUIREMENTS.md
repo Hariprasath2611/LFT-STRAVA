@@ -64,7 +64,7 @@
 - **NFR-DATA-04:** Deduplicate imported Health platform workouts/steps against native LFT-STRAVA sessions.
 
 ### 1.10 Cross-Platform Compatibility
-- **NFR-PLAT-01:** Feature parity across **Android** (recommended minimum: Android 10 / API 29+) and **iOS** (recommended minimum: iOS 15+).
+- **NFR-PLAT-01:** Feature parity across **Android** (recommended baseline: Android 10 / API 29+) and **iOS** — **Minimum iOS deployment target: *Pending Technical Evaluation (`Q-18`)*** *(do not finalize arbitrarily; evaluate `iOS 15.x` reach + Background Location fallback vs. `iOS 16.1+` native Live Activities / Dynamic Island compatibility)*.
 - **NFR-PLAT-02:** Support small phones (`360 × 640 dp`) through large modern phones (`430 × 932 pt`), respecting notches, Dynamic Island, home indicators, and Android edge-to-edge/gesture bars.
 - **NFR-PLAT-03:** Honor OS-specific integrations and conventions: `Apple Health` vs. `Health Connect`, `Sign in with Apple`, Android hardware Back button vs. iOS edge swipe, Android Foreground Service vs. iOS Live Activity.
 
@@ -94,7 +94,7 @@
 - Changing default visibility or toggling `Hide route start and end` should offer clear guidance on whether it applies retroactively (recommend masking **immediately** for all non-owner reads when `Hide route start and end` is turned `On`).
 
 ### 2.2 Start & End Location Masking
-- **Server-side enforcement:** Strip coordinates falling inside the configured privacy radius (recommended default **`500 m`**, configurable `200 m–1 km`) from **both the start and end** of the polyline before sending route data or generating thumbnails for any viewer ≠ owner.
+- **Server-side enforcement:** Strip coordinates falling inside the configured privacy radius (**default `500 m`, user-selectable `200 m`, `500 m`, or `1 km`**, `CONF-13`) from **both the start and end** of the polyline before sending route data or generating thumbnails for any viewer ≠ owner.
 - **Short-route safety:** If an entire activity falls inside the masking radius (e.g., short loop around the block starting/ending at home), hide the route geometry entirely for other viewers while retaining aggregate distance/duration.
 - **Image EXIF safety:** Automatically strip EXIF GPS tags from uploaded profile photos (and future activity photos).
 
@@ -137,21 +137,21 @@
 
 ---
 
-## 3. User Roles & Permissions Matrix
+## 3. Authorization Roles (IAM) & Experience Tiers Matrix
 
-*(Kept intentionally simple — `Registered User`, `Fitness Enthusiast`, and `Athlete` share identical security boundaries and represent progressive `New`/`Mid`/`Pro` athlete profiles.)*
+*(Refined per `PRODUCT_VALIDATION_REPORT.md` §4 & `REC-04`: **4 IAM authorization roles** govern security, while `New` / `Mid` / `Pro` are profile personalization tiers sharing identical `user` security privileges.)*
 
-| Capability | Guest | Registered User (`New`) | Fitness Enthusiast (`Mid`) | Athlete (`Pro`) | Community Moderator | Platform Admin |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| View `Splash` / `Welcome` / Auth | ✅ | — | — | — | — | — |
-| Record / Log 6 Hybrid MVP activities | ❌ | ✅ | ✅ | ✅ | ✅ *(own)* | ✅ *(own)* |
-| Manage own Profile, Goals, Privacy, Data | ❌ | ✅ | ✅ | ✅ | ✅ *(own)* | ✅ *(own)* |
-| Delete own account & export own data | ❌ | ✅ | ✅ | ✅ | ✅ *(own)* | ✅ *(own)* |
-| Interact socially (respecting privacy) | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Join challenges & view leaderboards | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Report content & block users | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Review report queue / hide violating UGC | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| Review flagged leaderboard entries | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| View users' masked home GPS coordinates | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ *(strictly restricted)* |
-| Manage challenges, badges, config & bans | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| Assign/revoke Moderator roles & audit logs | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Capability | `guest` | `user` (`new`/`mid`/`pro`) | `moderator` | `admin` |
+|---|:---:|:---:|:---:|:---:|
+| View `Splash` / `Welcome` / Auth | ✅ | — | — | — |
+| Record / Log 6 Hybrid MVP activities | ❌ | ✅ | ✅ *(own)* | ✅ *(own)* |
+| Manage own Profile, Goals, Privacy, Data | ❌ | ✅ | ✅ *(own)* | ✅ *(own)* |
+| Delete own account (`v1.0`) & export data (`v1.1`) | ❌ | ✅ | ✅ *(own)* | ✅ *(own)* |
+| Interact socially (respecting visibility/blocks) | ❌ | ✅ | ✅ | ✅ |
+| Join challenges & view eligible standings | ❌ | ✅ | ✅ | ✅ |
+| Report content & block users | ❌ | ✅ | ✅ | ✅ |
+| Review report queue / hide violating UGC | ❌ | ❌ | ✅ *(not own)* | ✅ |
+| Review flagged leaderboard entries | ❌ | ❌ | ✅ *(not own)* | ✅ |
+| View users' masked home GPS coordinates | ❌ | ❌ | ❌ | ❌ *(strictly restricted)* |
+| Manage challenges, badges, config & bans | ❌ | ❌ | ❌ | ✅ |
+| Assign/revoke Moderator roles & audit logs | ❌ | ❌ | ❌ | ✅ |
