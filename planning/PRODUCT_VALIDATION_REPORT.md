@@ -136,3 +136,100 @@ Even in the leanest release, these items **must stay P0**:
 3. **Workout safety:** `Screen Lock`, `Finish` confirmation/hold, and `Discard` confirmation.
 4. **Navigation chrome & gap fixes:** Back buttons, `Settings` gear icon, `Notifications` bell icon, fixed `Splash.png` contrast, fixed `Achievements.png` crop, separated `Activity feed` buttons *(if Feed ships in v1.0)*.
 5. **Privacy & store compliance:** Server-side visibility enforcement, start/end route masking, in-app `Delete Account`, `Terms & Privacy Policy`, `Report` & `Block` *(mandatory whenever any UGC/social ships)*.
+
+---
+
+## 4. User Roles, Personas & Authorization Review
+
+### 4.1 Critical Architectural Clarification
+The existing PRD lists 6 roles in `PRODUCT_REQUIREMENTS.md` §7 and `NON_FUNCTIONAL_REQUIREMENTS.md` §3 (`Guest`, `Registered User`, `Fitness Enthusiast`, `Athlete`, `Community Moderator`, `Platform Administrator`). While functionally harmless because the PRD already notes the three athlete tiers share identical security boundaries, **combining UX personas/tiers with IAM authorization roles in the same table creates avoidable confusion for backend architecture.**
+
+**Recommended Separation (Three Clean Concepts):**
+
+| Concept | Purpose | Values | Stored / Enforced As |
+|---|---|---|---|
+| **1. UX Personas** *(Design & Product)* | Human archetypes guiding UX, copy, and testing | `Ananya` (Beginner), `Hari` (Multi-Sport), `Priya` (Competitive), `Karthik` (Privacy Explorer) | Documentation only — **never** stored in backend auth |
+| **2. Profile Experience Tier** *(Personalization)* | Reflects `Fitness profile.png` selector (`Level: New / Mid / Pro`) | `new` (`Registered User` label), `mid` (`Fitness Enthusiast`), `pro` (`Athlete`) | Editable **user profile attribute** (affects UX hints/widgets only, **zero** security privilege) |
+| **3. Authorization Roles (IAM)** *(Security)* | Controls who can access/mutate APIs and internal tools | **`guest`** (unauthenticated) · **`user`** (standard account) · **`moderator`** (UGC & flagged-entry triage) · **`admin`** (catalog, config, appeals, account lifecycle) | Server-enforced **RBAC / JWT claim** + ownership & privacy-policy checks |
+
+### 4.2 Why This Distinction Matters
+- Prevents developers from building redundant RBAC checks for `Fitness Enthusiast` vs. `Athlete`.
+- Prevents privilege escalation if a user changes their profile experience level from `New` to `Pro` inside `Fitness profile` / `Edit profile`.
+- Keeps **resource-level authorization** (`owner` vs. `approved follower` vs. `blocked` vs. `public`) cleanly separated from **role-based authorization** (`user` vs. `moderator` vs. `admin`).
+
+### 4.3 Minor Role Gaps Identified
+1. **Owner vs. Viewer vs. Blocked User:** The RBAC table should explicitly be complemented by a **Relationship Access Rule** (`owner`, `follower`, `non-follower`, `blocked`) for activity details, masked routes, and comments.
+2. **Moderator Scope Safety:** Confirm **neither `moderator` nor `admin`** can browse users' unmasked `Hide route start and end` home coordinates in routine moderation views (only minimal flagged anomaly metadata / distance / sport / timestamps).
+3. **Self-Service Moderator Conflict:** A `moderator` must not adjudicate reports/flags on their **own** activities or leaderboard entries.
+
+---
+
+## 5. Module Dependency & Critical-Path Review
+
+### 5.1 Layered Module Dependency Graph
+
+```mermaid
+flowchart TD
+  subgraph L0["Layer 0 — Foundation (Build First)"]
+    AUTH["AUTH (Identity & Tokens)"]
+    PRIV["PRIV (Visibility & Masking)"]
+    ONB["ONB (Onboarding & Permissions)"]
+    PROF["PROF (Profile & Units)"]
+  end
+
+  subgraph L1["Layer 1 — Core Hybrid Tracking Engines"]
+    SEL["SEL (Dual-Engine Router)"]
+    GPS["ACT-OUT (Outdoor GPS Engine)"]
+    IND["ACT-IN (Indoor Manual Engine)"]
+    SYNC["Offline Local Log & Sync Queue"]
+  end
+
+  subgraph L2["Layer 2 — Unified Record & Insights"]
+    HIST["HIST (Activity History)"]
+    DET["DET (Activity Details)"]
+    HOME["HOME (Dashboard)"]
+    GOAL["GOAL (Goals)"]
+    PR["PR (Personal Records)"]
+    ANLY["ANLY (Analytics)"]
+    ACH["ACH (Achievements)"]
+  end
+
+  subgraph L3["Layer 3 — Social & Competition (v1.0/v1.1)"]
+    FRD["FRD (Friends & Graph)"]
+    SOC["SOC (Feed, Comments, Moderation)"]
+    EXP["EXPLORE (Gap Module — Routes/People)"]
+    CHAL["CHAL (Challenges & Leaderboards)"]
+  end
+
+  subgraph L4["Layer 4 — Integrations, Alerts & Intelligence"]
+    NOTIF["NOTIF (Inbox & Sync Merge)"]
+    DEV["DEV (HealthKit/Connect, P2 BLE)"]
+    AI["AI (Performance Score — P1/P2/P3)"]
+  end
+
+  AUTH --> ONB --> PROF --> SEL
+  PRIV --> GPS & DET & SOC & CHAL
+  SEL --> GPS & IND
+  GPS & IND --> SYNC --> HIST --> DET
+  HIST --> HOME & GOAL & PR & ANLY & ACH
+  DEV -.-> HOME & GOAL
+  FRD --> SOC & EXP
+  DET --> SOC
+  HIST --> CHAL --> ACH
+  PR --> ACH
+  SYNC --> NOTIF
+  SOC & GOAL & CHAL --> NOTIF
+  ANLY & PR --> AI
+```
+
+### 5.2 Key Dependency Risks & Coupling Warnings
+
+| # | Dependency Risk | Modules Involved | Impact | Architectural Guidance |
+|---|---|---|---|---|
+| **DR-01** | **Activity Save Side-Effects Fan-Out** | `ACT-OUT`/`ACT-IN` → `HOME`, `GOAL`, `PR`, `ACH`, `CHAL`, `ANLY`, `NOTIF` | Synchronous recalculation of 7 downstream modules on every workout save slows uploads and risks partial failures. | Emit a single immutable **"Activity Saved / Updated / Deleted"** domain event; let derived aggregates update transactionally/idempotently (or via background workers). |
+| **DR-02** | **Circular Reference: `HOME` ↔ `NOTIF` ↔ `SYNC`** | `HOME`, `NOTIF`, `SYNC` | `HOME` needs unread count + sync badge; `NOTIF` merges local queue count; `AUTH` logout checks queue count. | Expose the **Offline Sync Queue** as an independent local core service consumed read-only by `HOME`, `HIST`, `NOTIF`, and `AUTH`. |
+| **DR-03** | **Privacy Policy Drift Across Read Surfaces** | `PRIV` → `DET`, `SOC`, `EXP`, `CHAL`, `FRD` | Implementing route masking or visibility checks separately inside each module risks leaks (e.g., masked in `Feed` but leaked in `Details` or `Search`!). | Centralize visibility + route-masking in **one shared server-side access-control layer** called by *every* read path. |
+| **DR-04** | **Circular Reference: `CHAL` ↔ `ACH` ↔ `PR`** | `CHAL`, `ACH`, `PR` | Deleting an activity mutates PRs, Challenge progress, and Finisher/Milestone badges simultaneously. | Keep ownership one-directional: `Activity` → `PR` & `CHAL` → `ACH` (recomputation triggered downward from activity events). |
+| **DR-05** | **Dual-Engine Schema Coupling** | `ACT-OUT`, `ACT-IN`, `HIST`, `DET` | Forcing Gym sets/reps or Swim laps into flat GPS fields causes messy nullable columns everywhere. | Use a **shared activity header contract** (sport, timestamps, duration, title, privacy, sync state) + **sport-specific detail payloads** (GPS telemetry vs. Gym exercises vs. Swim pool laps). |
+| **DR-06** | **Health Sync Double-Counting** | `DEV` ↔ `HOME`, `GOAL`, `ACT-OUT` | Native LFT-STRAVA runs also written to HealthKit/Health Connect can re-import as duplicates. | Keep strict source-ID tagging (`native` vs. `apple_health` vs. `health_connect`) and time-window deduplication rules *before* enabling Health sync (`Q-05`). |
+| **DR-07** | **Critical Path Bottleneck** | `PRIV` + `ACT-OUT` + `SYNC` | Neither `HIST`, `DET`, `SOC`, nor `CHAL` can be end-to-end QA'd until the unified activity contract, offline queue, and privacy layer exist. | Sequence architecture & build strictly **Layer 0 → Layer 1 → Layer 2 → Layer 3 → Layer 4**. |
