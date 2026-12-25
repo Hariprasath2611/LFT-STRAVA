@@ -280,3 +280,57 @@ flowchart TD
 ### Additional Decision Needed *(Discovered by This Validation — Recommend Adding as `Q-16` & `Q-17`)*
 - **`Q-16` — `Explore` Tab #2 in `v1.0`:** Confirm whether Tab #2 ships as *(A) People Search + static/curated sample routes*, *(B) Full interactive nearby route discovery*, or *(C) Temporarily merged/labeled `"Routes (Coming soon)"`*. *(Recommend **(A)** for clean launch without geospatial discovery bloat — fixes `IC-01`.)*
 - **`Q-17` — Copy Language & Minimum Age Policy:** Confirm English locale (`en-GB` **`kilometres`** matching mockups vs. `en-US` `kilometers`) and minimum user age (e.g., **`13+`** or **`16+`** for social/GPS sharing — legal check required for store submission!).
+
+---
+
+## 8. Recommended MVP Release Boundaries *(Pending Owner Approval)*
+
+> **Important:** The **Confirmed Hybrid MVP (all 6 activities)** is preserved **100% intact** across every option below. This recommended phasing simply trims non-core surrounding features out of `v1.0` so the two core engines launch reliably and on schedule.
+
+| Release Phase | Goal | Included Scope | Key Deferred Items |
+|---|---|---|---|
+| **`v1.0` — Lean Hybrid MVP Launch** *(Recommended P0)* | **Bulletproof 6-sport tracking, offline safety, privacy-by-default & essential social** | • `AUTH` (Email/Password, Google & Apple OAuth if desired, Reset/Change Password, Account Deletion, Soft Email Verification)<br>• `ONB` (Fixed `Splash`, `Welcome`, `Fitness profile`, `Permissions` + denied recovery)<br>• `PROF` & `Settings` (`km`/`mi`, independent `kg`/`lb`, `Reduce motion`, Terms/Privacy, gear icon)<br>• `HOME` (All 6 sports aggregated, Day-1 empty state, bell icon, History entry)<br>• `SEL` (Dual-engine router, zero GPS for indoor)<br>• **`ACT-OUT`:** Running, Walking, Cycling, Hiking (background w/ iOS 15 fallback & iOS 16.1+ Live Activity, screen lock, confirm finish/discard, GPS recovery, crash recovery, offline WAL + retry queue)<br>• **`ACT-IN`:** Gym (manual sets/reps/weights/rest timer) & Swimming (pool length/laps/distance/pace `/100 m`) — 100% offline<br>• `HIST` + `DET` (sport-specific, full splits, static labeled charts w/ axes & units, edit/delete/privacy)<br>• Basic `ANLY` (`Week`/`Month` KPIs, labeled `Workouts`), core `PR` (incl. `Longest swim`), basic `GOAL` CRUD (w/o Health steps if `Q-05` = P1), core `ACH` (non-challenge milestones)<br>• Core `SOC` (Feed w/ **3 separate buttons**, comments/reactions, Report/Block) + `FRD` (search, Follow/Following) + minimal `Explore` (`Q-16` Option A)<br>• `NOTIF` (In-app inbox + local `Sync pending` merge)<br>• `PRIV` (Server-side visibility + start/end masking, default `Followers only`) | Health step sync (`Q-05`), full Challenges/Leaderboards (`Q-06`), remote push (FCM/APNs), interactive tooltip charts, `Performance score`, Data Export |
+| **`v1.1` — Fast-Follow Enhancement** *(Recommended P1)* | **Retention, health integration, competition & transparent insights** | • `CHAL` (Challenges catalog, join/leave, eligibility, Friends/All Leaderboard, anti-cheat review queue, finisher badges)<br>• `DEV` (`Apple Health` / `Health Connect` read-only daily step sync + deduplication + `Daily steps` goal/card)<br>• `NOTIF` (Remote push FCM/APNs, `Mark all read`, category prefs)<br>• `AI` (Explainable deterministic rule-based `Performance score · Experimental` + `"How is this calculated?"` + baseline gate)<br>• `DET`/`ANLY` (Interactive tap-tooltip charts, Gym volume trends, share card preview)<br>• `PRIV` (Data Export JSON/CSV/GPX, user-selectable masking radius, *"Preview masked route"*)<br>• `FRD` (Public/Friend Profile screen, suggested friends) · `ACT-OUT` (auto-pause, audio lap cues) · `ACT-IN` (Gym templates, Swim stroke tags) | BLE sensors, offline maps, route navigation, AI plans |
+| **`Phase 2`** *(P2)* | **Hardware, deeper training & community scale** | BLE HR/cadence sensor pairing, live safety beacon, offline map tiles & route-following, `Year` analytics & load zones, Gym supersets/1RM/plate calc, private friend challenges, multi-sport load balance insights, biometric unlock, gear tracking | Watch clouds, AI chat coach, clubs/monetization |
+| **`Future`** *(P3)* | **Ecosystem & intelligent coaching** | Wearable auto-lap/auto-rep detection, open-water GPS swim, Garmin/Polar/Coros/Fitbit/Watch sync, turn-by-turn voice navigation, validated adaptive AI training plans & coach, clubs/events/subscriptions | — |
+
+---
+
+## 9. Product-Owner Final Approval Checklist
+
+Use this checklist to formally close the Product Validation phase and unlock **UI Redesign + System Architecture**.
+
+### A. Confirmed Baseline *(Verify Still True — No Change Requested)*
+- [ ] `CONF-01` — Hybrid MVP keeps **all 6 activities** (Running, Walking, Cycling, Hiking, Gym, Swimming).
+- [ ] `CONF-02` — Dual logically separated tracking engines (Outdoor GPS vs. Indoor Manual).
+- [ ] `CONF-03`–`CONF-08` — Android + iOS, Beginner-to-Pro audience, Black + Athletic Green brand, Privacy-first + Offline-capable, No auto-penalty on single GPS anomaly, Experimental/non-medical AI disclaimer.
+
+### B. Blocking Decisions Required Before UI Redesign & Architecture
+- [ ] **`Q-02`:** `Fitness goals.png` placement (Dashboard-only vs. Onboarding + Dashboard).
+- [ ] **`Q-03`:** OAuth parity on `Create account.png` (Add Google + Apple buttons?).
+- [ ] **`Q-05`:** Health step sync (`Apple Health` / `Health Connect`) → **`v1.0` (P0)** or **`v1.1` (P1)**? *(Resolves `IC-03`.)*
+- [ ] **`Q-06`:** Full `Challenges` & `Leaderboards` → **`v1.0` (P0)** or **`v1.1` (P1)**? *(Resolves `IC-04`.)*
+- [ ] **`Q-11`:** Default route masking radius (`500 m` fixed vs. `200 m / 500 m / 1 km` selectable). *(Resolves `IC-06`.)*
+- [ ] **`Q-16` *(new)*:** `Explore` Tab #2 v1.0 behavior (People + curated routes vs. full discovery vs. coming-soon). *(Resolves `IC-01`.)*
+- [ ] **`Q-13`:** Technical stack / SDK selection criteria approved to begin Architecture phase.
+
+### C. Recommended Sign-Offs (`REC-01`–`REC-10` + Remaining Open Questions)
+- [ ] **`REC-01`–`REC-10`:** Approve (with note on **`iOS 16.1+` Live Activity fallback**, **4 IAM roles + profile tier split**, **original pool-length unit preservation**, and **static-labeled P0 charts vs. interactive P1 charts**).
+- [ ] **`Q-01`:** Keep `UI-desing/` or rename to `ui-design/`?
+- [ ] **`Q-04`:** Email verification soft-gate rule.
+- [ ] **`Q-07`:** Retroactive challenge credit rule.
+- [ ] **`Q-08`:** Badge revocation policy on delete.
+- [ ] **`Q-09`:** Minimum workout baseline before showing `Performance score`.
+- [ ] **`Q-10`:** Account deletion grace period (`30-day` purge vs. immediate — legal check).
+- [ ] **`Q-12`:** Font pairing license (*Barlow Condensed ExtraBold Italic* + *Inter* or alternative).
+- [ ] **`Q-14`:** Beta `moderator` staffing / 24h UGC review workflow.
+- [ ] **`Q-15`:** `Longest swim` as P0 PR + Gym eligible for streak/time challenges (not GPS distance).
+- [ ] **`Q-17` *(new)*:** Locale copy standard (`en-GB` *kilometres* vs. `en-US` *kilometers*) & minimum user age policy (`13+` / `16+`).
+
+### D. Pre-Development Design Gate *(Next Phase — After Approval Above)*
+- [ ] Fix `Splash.png` tagline contrast (`~1.6:1` → `≥ 4.5:1`) & `Achievements.png` bottom-edge crop.
+- [ ] Complete missing P0 UI specs: Top App Bar / back chrome, icon set, `Gym Logger`, `Swimming Logger`, `Activity History`, `Forgot/Reset Password`, `Change Password`, `Delete Account`, `Activity feed` 3 separate buttons, confirmation modals, empty/loading/error/offline/permission-denied/background-tracking states.
+
+---
+
+> **Gate Statement:** This report completes Phase 2.5 (**Product Validation & MVP Scope Review**). **No code, schemas, dependencies, or technical architecture implementation may begin** until the Product Owner signs off on Section 9.
