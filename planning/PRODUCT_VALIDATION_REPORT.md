@@ -67,3 +67,72 @@ Read-only verification checks executed across all `13` files in `planning/` and 
 | **IC-09** | **Medium** | Feature-Flag Clarity | `MVP_SCOPE.md` (`AI`) vs. `FEATURE_SPECIFICATION.md` (`Performance intelligence.png`) | `MVP_SCOPE.md` marks `Experimental` disclaimer P0 *"only if `Performance` screen ships in MVP"*, leaving ambiguous whether the screen is hidden or shown in v1.0. | Explicitly confirm: **hide `Performance intelligence.png` behind feature flag in v1.0** (ship in v1.1 with deterministic rule-based score). |
 | **IC-10** | **Low** | Missing AC Coverage | `PRODUCT_ACCEPTANCE_CRITERIA.md` vs. `FEATURE_SPECIFICATION.md` | No explicit `AC-*` yet for: `Explore`, `Friends` search & block/unblock, `Edit profile` avatar upload / email re-verification, `Settings` `km`/`mi` & `kg`/`lb` conversions, `Notifications` `Mark all read`, and `< 50 m` short-workout warning. | Add those `AC-*` cases during pre-QA test-plan authoring once scope freezes. |
 | **IC-11** | **Low** | Policy & Copy Gaps | `NON_FUNCTIONAL_REQUIREMENTS.md` & `DESIGN_SYSTEM_SPEC.md` | (1) No explicit **minimum age / minor safety policy** (important for GPS sharing & social UGC). (2) No explicit **data retention schedule** for logs/backups/deleted comments. (3) Spelling mix (`kilometres` in UI PNGs vs. `km` shorthand in PRD). | Add Legal/Age-Gating + Retention policy before App Store submission, and pick `en-GB` (`kilometres`) or `en-US` (`kilometers`) copy standard. |
+
+---
+
+## 2. 20-Module Review & Hybrid MVP Validation
+
+### 2.1 Hybrid MVP Activity Scope Validation *(Unchanged — Confirmed `CONF-01`, `CONF-02`)*
+
+All **6 confirmed Hybrid MVP activities** remain intact and properly separated into two tracking engines:
+
+| Engine | Confirmed MVP Activities | Architectural Soundness | Key Validation Finding |
+|---|---|---|---|
+| **Outdoor GPS Engine** | `Running`, `Walking`, `Cycling`, `Hiking` (with elevation) | **Sound** — shares location acquisition, pause/resume, recovery, foreground service, offline WAL, and server-side route masking. | Add explicit **`iOS 15.0–16.0` fallback** (no Live Activity) alongside `iOS 16.1+` Live Activity. Ensure phone-altitude smoothing is specified for `Hiking` so raw GPS noise doesn't inflate elevation gain. |
+| **Indoor Manual Engine** | `Gym` (sets/reps/weights), `Swimming` (pool length/laps/distance) | **Sound** — completely decouples zero-GPS manual entry from location permissions, minimizing failure modes and battery usage. | Both screens (`Gym Logger`, `Swimming Logger`) are **missing from `UI-desing/`** and must be designed before mobile development starts. Keep `kg`/`lb` mass units independent of `km`/`mi` distance units (`REC-07`). |
+
+### 2.2 Quick Audit of All 20 Product Modules (+ Missing `Explore` Module)
+
+| # | Module | PRD Coverage Quality | Current `MVP_SCOPE` Weight | Validation Note |
+|---:|---|---|---|---|
+| 1 | `AUTH` — Authentication & Identity | Complete | Heavy P0 | Essential; `Delete Account` & `Forgot/Change Password` are mandatory. |
+| 2 | `ONB` — User Onboarding | Complete | Medium P0 | Fix `Splash.png` contrast & resolve `Fitness goals.png` placement (`Q-02`). |
+| 3 | `PROF` — Fitness Profile | Complete | Light P0 | Solid; ensure `Settings` gear icon is added on `Profile.png`. |
+| 4 | `HOME` — Home Dashboard | Complete | Medium P0 | Must aggregate all 6 sports cleanly; resolve `Daily steps` & `Suggested challenge` P0/P1 mismatch. |
+| 5 | `SEL` — Activity Selection | Complete | Light P0 | Strong dual-engine router; zero GPS prompt for `Gym`/`Swimming`. |
+| 6 | `ACT-OUT` — Outdoor GPS Tracking | Complete | **Very Heavy P0** | Core moat — **never cut reliability, offline save, crash recovery, or finish safety**. |
+| 7 | `ACT-IN` — Indoor Workout Tracking | Complete | Medium–Heavy P0 | Core Hybrid MVP differentiator; keep MVP Gym/Swim strictly manual. |
+| 8 | `HIST` — Activity History | Complete | Light–Medium P0 | Missing screen in `UI-desing/`; mandatory to make saved workouts accessible. |
+| 9 | `DET` — Activity Details | Complete | Medium P0 | Clarify static labeled charts (P0) vs. interactive tooltip charts (P1) (`IC-05`). |
+| 10 | `ANLY` — Performance Analytics | Complete | Light P0 / Rich P1 | Good split; ensure `"Workouts"`/`"Activities"` replaces run-only `"Runs"`. |
+| 11 | `PR` — Personal Records | Complete | Medium P0 | **Candidate trim:** auto-detect Running/Longest PRs in v1.0; confirm `Longest swim` (`Q-15`). |
+| 12 | `GOAL` — Goals & Progress | Complete | Medium P0 | Basic Goals CRUD is manageable; keep `Daily steps` synced w/ `DEV` decision (`Q-05`). |
+| 13 | `SOC` — Community & Social Feed | Complete | **Heavy P0** | Split the 3 action buttons (`C-02`) + Report/Block (App Store mandate). *Candidate for lean v1.0 slicing.* |
+| 14 | `FRD` — Friends & Following | Complete | **Medium–Heavy P0** | Search + basic follow works; `Private profile` approval queue adds extra states/notifications. |
+| 15 | `CHAL` — Challenges & Leaderboards | Complete | **Heavy P0** | **Biggest non-core scope risk** — requires eligibility rules, rollups, anti-cheat review queue, and privacy filtering (`Q-06`). |
+| 16 | `ACH` — Achievements & Rewards | Complete | Light–Medium P0 | Simple milestone badges are low-risk; **defer** streak-timezone edge logic if tight. |
+| 17 | `NOTIF` — Notifications | Complete | Medium P0 | Local `Sync pending` inbox merge is vital; **push infra (FCM/APNs)** can safely sit in `P1` if needed. |
+| 18 | `DEV` — Connected Devices | Complete | Ambiguous (`P0`/`P1`) | **Resolve `Q-05`!** HealthKit/Health Connect deduplication adds native QA overhead. |
+| 19 | `PRIV` — Privacy & Security | Complete | Essential P0 | Non-negotiable launch requirement (masking, visibility, Terms/Privacy, Delete Account). |
+| 20 | `AI` — AI Fitness Intelligence | Complete | Safely Deferred (`P1`–`P3`) | **Well disciplined.** Keep `Performance intelligence.png` behind feature flag in v1.0 (`IC-09`). |
+| **+** | **`Explore / Routes` *(Gap!)*** | **Missing Module** | **Unspecified** | **Flagged (`IC-01`):** Exists as Bottom-Nav Tab #2 (`Explore.png`), yet has no PRD module ID or MVP boundary. Needs explicit owner choice before architecture. |
+
+---
+
+## 3. MVP Feasibility & Scope-Bloat Assessment
+
+### 3.1 Honest Feasibility Critique of Current `P0`
+**Current `P0` is NOT a lean MVP — it resembles a full v1.5 consumer launch.** Because the confirmed **Hybrid MVP** already commits engineering to *two* tracking engines (plus offline SQLite/sync, crash recovery, background location on both OSes, and server-side route privacy masking), layering full social graphs, private follow approvals, challenges, leaderboards, anti-cheat moderation, achievements, HealthKit/Health Connect, and multi-sport PRs all into **one simultaneous v1.0 release** creates serious schedule, QA, and defect risk.
+
+> **Note:** All trims suggested below are **RECOMMENDATIONS ONLY** — no confirmed decision is modified and **all 6 Hybrid MVP activities remain in v1.0.**
+
+### 3.2 Features Making MVP Unnecessarily Large *(Recommended Candidates to Shift from `P0` → `P1`)*
+
+| Feature Currently in `P0` | Why It Inflates MVP | Recommended Target | Risk If Deferred to `v1.1` |
+|---|---|---|---|
+| **1. `CHAL` — Full Challenges & Leaderboards** (`join/leave`, eligibility filters, podium anti-cheat review, tie-breaking, privacy opt-out rankings) | Adds server rollup jobs, moderator review tooling, anti-cheat state machine, and retroactive-credit edge cases (`Q-07`). | **`v1.1` Fast-Follow** *(keep `Home` clean without unfinished challenge tab)* | **Low** — users still track workouts, hit personal goals, and share with friends in v1.0. *(Requires owner approval via `Q-06`.)* |
+| **2. `DEV` — Apple Health / Health Connect Step Sync** | Requires two distinct native SDK integrations, permission revocations, older-Android Health Connect installs, and **deduplication logic**. | **`v1.1` Fast-Follow** *(hide `Daily steps` until enabled)* | **Low–Medium** — slightly reduces beginner hook on Day 1, saves 1–2+ weeks of native QA. *(Requires owner approval via `Q-05`.)* |
+| **3. `FRD` — Full Private-Account Follow-Request Workflow** (`Requested` state, approve/reject queue) | Multiplies authz checks, notification types, and profile UI states. *Simpler v1.0 alternative:* allow `Only me` / `Followers only` with manual-public toggle, OR defer full follow-approval UX slightly if social starts light. | **Option A:** Keep simple in `v1.0` if social ships in `v1.0` · **Option B:** Defer full social feed+friends to `v1.1` | Only pick **Option B** if launching v1.0 as *Personal Tracker First*. |
+| **4. `DET` — Rich Interactive Charts** | Building zoomable/tooltip native charts across 4 sports slows delivery. | **`v1.0`:** Simple labeled static bar charts (`units + axes`) · **`v1.1`:** Interactive tooltips/zoom | **Zero** — aligns `AC-DET-01` and `MVP_SCOPE.md` (`IC-05`). |
+| **5. `ACH` — Multi-Sport Streak / Finisher Badges** | Challenge finisher badges depend on `CHAL`; streak badges require timezone-safe retroactive recomputation on delete (`Q-08`). | **`v1.0`:** Basic milestone counts (`First workout`, `First 5 km`, `100 km total`) · **`v1.1`:** Finisher & streak badges | **Very Low** — keeps celebration reward without fragile edge logic. |
+| **6. `AUTH` — Custom Google + Apple OAuth on Day 1 (if team is small)** | Adds Apple Developer/Google Cloud setup, token linking, and iOS HIG parity rules. | **Keep in `v1.0`** if social login is desired *(required: if Google ships on iOS, Apple **must** ship on iOS)*; otherwise Email+Password only for internal alpha. | Deferring *both* OAuth providers temporarily is acceptable only for closed alpha. |
+| **7. `Explore` Tab (Unscoped Tab #2)** | Full geospatial nearby-route search/creation engine is a **major** backend + map-tiles feature. | **`v1.0`:** Minimal **People Search + Read-Only Curated Sample Routes** (or static `"Routes coming soon"` state if owner prefers) · **`v1.1`:** Live nearby route discovery & Route Detail | Prevents a massive hidden scope creep item (`IC-01`). |
+| **8. `NOTIF` — Remote Push Delivery (FCM/APNs)** | `MVP_SCOPE` already placed push delivery in `P1`, while in-app inbox + `Sync pending` is `P0`. **Keep that split!** | Confirm **P0 = In-app inbox + local `Sync pending`**, **P1 = Remote Push** | **Low** — keeps core offline sync visible immediately. |
+
+### 3.3 Non-Negotiable `v1.0` Core *(Do NOT Cut)*
+Even in the leanest release, these items **must stay P0**:
+1. All **6 Hybrid MVP activities** via **dual engines** (`Running`, `Walking`, `Cycling`, `Hiking` + `Gym`, `Swimming`).
+2. **Offline-first recording, crash recovery, idempotent sync queue, and `Sync pending` visibility.**
+3. **Workout safety:** `Screen Lock`, `Finish` confirmation/hold, and `Discard` confirmation.
+4. **Navigation chrome & gap fixes:** Back buttons, `Settings` gear icon, `Notifications` bell icon, fixed `Splash.png` contrast, fixed `Achievements.png` crop, separated `Activity feed` buttons *(if Feed ships in v1.0)*.
+5. **Privacy & store compliance:** Server-side visibility enforcement, start/end route masking, in-app `Delete Account`, `Terms & Privacy Policy`, `Report` & `Block` *(mandatory whenever any UGC/social ships)*.
