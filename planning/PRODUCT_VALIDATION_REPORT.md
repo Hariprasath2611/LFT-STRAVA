@@ -5,8 +5,8 @@
 > **Review Role:** Senior Product Architect & Technical Product Manager  
 > **Reviewed Baseline:** 6 UI/UX Audit documents + 7 PRD documents (`13` Markdown files total) + `32` PNG mockups in `UI-desing/`  
 > **Review Date:** 2026-12-25  
-> **Document Status:** **Awaiting Product-Owner Approval** *(Do NOT begin technical architecture or coding until open items are signed off)*  
-> **Strict Rules Applied:** No existing PRD/audit documents modified · All 6 Hybrid MVP activities preserved · Zero confirmed decisions altered · Zero recommendations auto-approved · Zero application code written.
+> **Document Status:** **Ratified by Product Owner (2026-12-25)** — *Historical findings preserved below; see [FINAL_PRODUCT_BASELINE.md](file:///d:/WORK/LFT-STRAVA/planning/FINAL_PRODUCT_BASELINE.md) for the consolidated baseline.*  
+> **Strict Rules Applied:** Historical validation findings preserved · All 6 Hybrid MVP activities preserved · iOS minimum deployment target intentionally kept open for technical evaluation · Zero application code written.
 
 ---
 
@@ -296,41 +296,36 @@ flowchart TD
 
 ---
 
-## 9. Product-Owner Final Approval Checklist
+## 9. Product-Owner Final Approval Checklist *(Ratified 2026-12-25 — History Preserved)*
 
-Use this checklist to formally close the Product Validation phase and unlock **UI Redesign + System Architecture**.
+> **Ratification Summary:** Product owner reviewed and approved the baseline on `2026-12-25` with explicit choices recorded below (consolidated in [FINAL_PRODUCT_BASELINE.md](file:///d:/WORK/LFT-STRAVA/planning/FINAL_PRODUCT_BASELINE.md)).
 
-### A. Confirmed Baseline *(Verify Still True — No Change Requested)*
-- [ ] `CONF-01` — Hybrid MVP keeps **all 6 activities** (Running, Walking, Cycling, Hiking, Gym, Swimming).
-- [ ] `CONF-02` — Dual logically separated tracking engines (Outdoor GPS vs. Indoor Manual).
-- [ ] `CONF-03`–`CONF-08` — Android + iOS, Beginner-to-Pro audience, Black + Athletic Green brand, Privacy-first + Offline-capable, No auto-penalty on single GPS anomaly, Experimental/non-medical AI disclaimer.
+### A. Confirmed Baseline *(Ratified)*
+- [x] `CONF-01` — Hybrid MVP keeps **all 6 activities** (Running, Walking, Cycling, Hiking, Gym, Swimming).
+- [x] `CONF-02` — Dual logically separated tracking engines (Outdoor GPS vs. Indoor Manual).
+- [x] `CONF-03`–`CONF-08` — Android + iOS, Beginner-to-Pro audience, Black + Athletic Green brand, Privacy-first + Offline-capable, No auto-penalty on single GPS anomaly, Experimental/non-medical AI disclaimer.
 
-### B. Blocking Decisions Required Before UI Redesign & Architecture
-- [ ] **`Q-02`:** `Fitness goals.png` placement (Dashboard-only vs. Onboarding + Dashboard).
-- [ ] **`Q-03`:** OAuth parity on `Create account.png` (Add Google + Apple buttons?).
-- [ ] **`Q-05`:** Health step sync (`Apple Health` / `Health Connect`) → **`v1.0` (P0)** or **`v1.1` (P1)**? *(Resolves `IC-03`.)*
-- [ ] **`Q-06`:** Full `Challenges` & `Leaderboards` → **`v1.0` (P0)** or **`v1.1` (P1)**? *(Resolves `IC-04`.)*
-- [ ] **`Q-11`:** Default route masking radius (`500 m` fixed vs. `200 m / 500 m / 1 km` selectable). *(Resolves `IC-06`.)*
-- [ ] **`Q-16` *(new)*:** `Explore` Tab #2 v1.0 behavior (People + curated routes vs. full discovery vs. coming-soon). *(Resolves `IC-01`.)*
-- [ ] **`Q-13`:** Technical stack / SDK selection criteria approved to begin Architecture phase.
+### B. Blocking Decisions *(Resolved 2026-12-25, Except Technical Evaluations)*
+- [x] **`Q-02`:** `Fitness goals.png` → **Both during onboarding AND through the dashboard** after onboarding (`CONF-09`).
+- [x] **`Q-03`:** Authentication → **Email authentication plus Google and Apple OAuth** (`CONF-10`).
+- [x] **`Q-05`:** Health step sync (`Apple Health` / `Health Connect`) → **`v1.1` (P1)** (`CONF-11`).
+- [x] **`Q-06`:** Challenges → **Basic challenges in `v1.0` (P0); advanced leaderboards & expanded challenge features in `v1.1` (P1)** (`CONF-12`).
+- [x] **`Q-11`:** Route masking radius → **Default `500 m`, user-selectable `200 m`, `500 m`, or `1 km`** (`CONF-13`).
+- [x] **`Q-16`:** `Explore` Tab #2 in `v1.0` → **People discovery and curated routes in `v1.0` (P0)** (`CONF-14`).
+- [ ] **`Q-13`:** External SDK & cloud stack → **To be evaluated during Technical Architecture before selecting** (`CONF-15`).
+- [ ] **`Q-18`:** Minimum iOS deployment target → **Requires technical evaluation** *(Live Activities `iOS 16.1+` compatibility & fallback behavior — do not finalize arbitrarily)*.
 
-### C. Recommended Sign-Offs (`REC-01`–`REC-10` + Remaining Open Questions)
-- [ ] **`REC-01`–`REC-10`:** Approve (with note on **`iOS 16.1+` Live Activity fallback**, **4 IAM roles + profile tier split**, **original pool-length unit preservation**, and **static-labeled P0 charts vs. interactive P1 charts**).
-- [ ] **`Q-01`:** Keep `UI-desing/` or rename to `ui-design/`?
-- [ ] **`Q-04`:** Email verification soft-gate rule.
-- [ ] **`Q-07`:** Retroactive challenge credit rule.
-- [ ] **`Q-08`:** Badge revocation policy on delete.
-- [ ] **`Q-09`:** Minimum workout baseline before showing `Performance score`.
-- [ ] **`Q-10`:** Account deletion grace period (`30-day` purge vs. immediate — legal check).
-- [ ] **`Q-12`:** Font pairing license (*Barlow Condensed ExtraBold Italic* + *Inter* or alternative).
-- [ ] **`Q-14`:** Beta `moderator` staffing / 24h UGC review workflow.
-- [ ] **`Q-15`:** `Longest swim` as P0 PR + Gym eligible for streak/time challenges (not GPS distance).
-- [ ] **`Q-17` *(new)*:** Locale copy standard (`en-GB` *kilometres* vs. `en-US` *kilometers*) & minimum user age policy (`13+` / `16+`).
+### C. Recommended Sign-Offs *(Ratified 2026-12-25)*
+- [x] **`REC-01`–`REC-08`, `REC-10`:** Approved (with `REC-04` refined to 4 IAM roles + experience tier, `REC-06` preserving raw swim pool length/unit/laps, `REC-08` set to `v1.1`, `REC-05` keeping advanced AI & performance intelligence beyond `v1.0`).
+- [ ] **`REC-09` (iOS target part):** Android `10 (API 29)+` noted; **minimum iOS version remains open (`Q-18`)**.
+- [ ] **`Q-01`:** Design folder `UI-desing/` vs. `ui-design/` *(non-blocking housekeeping)*.
+- [x] **`Q-04`, `Q-07`–`Q-09`, `Q-12`, `Q-14`, `Q-15`:** Accepted as baseline (`Q-10` pending legal check).
+- [ ] **`Q-17`:** Confirm English copy locale (`en-GB` `kilometres` vs. `en-US`) & minimum user age (`13+` / `16+`) prior to App Store submission.
 
-### D. Pre-Development Design Gate *(Next Phase — After Approval Above)*
+### D. Pre-Development Design Gate *(Next Phase — Not Started)*
 - [ ] Fix `Splash.png` tagline contrast (`~1.6:1` → `≥ 4.5:1`) & `Achievements.png` bottom-edge crop.
 - [ ] Complete missing P0 UI specs: Top App Bar / back chrome, icon set, `Gym Logger`, `Swimming Logger`, `Activity History`, `Forgot/Reset Password`, `Change Password`, `Delete Account`, `Activity feed` 3 separate buttons, confirmation modals, empty/loading/error/offline/permission-denied/background-tracking states.
 
 ---
 
-> **Gate Statement:** This report completes Phase 2.5 (**Product Validation & MVP Scope Review**). **No code, schemas, dependencies, or technical architecture implementation may begin** until the Product Owner signs off on Section 9.
+> **Gate Statement:** Ratification updated `2026-12-25`. Proceed next to **Technical Architecture Evaluation** (resolving `Q-13` & `Q-18`) and **UI Redesign Gate** only after owner authorization. **No code, schemas, or dependencies may be created yet.**
