@@ -23,13 +23,41 @@ const config: ExpoConfig = {
     supportsTablet: false,
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
+      NSLocationWhenInUseUsageDescription:
+        'LFT-STRAVA uses your location to record outdoor running, walking, cycling, and hiking routes and pace.',
+      NSLocationAlwaysAndWhenInUseUsageDescription:
+        'LFT-STRAVA uses background location during active workouts so recording continues when your screen locks or you switch apps.',
+      UIBackgroundModes: ['location'],
     },
   },
   android: {
     package: 'com.luminaryforgetech.lftstrava',
     backgroundColor: '#080B09',
+    permissions: [
+      'ACCESS_COARSE_LOCATION',
+      'ACCESS_FINE_LOCATION',
+      'ACCESS_BACKGROUND_LOCATION',
+      'FOREGROUND_SERVICE',
+      'FOREGROUND_SERVICE_LOCATION',
+      'POST_NOTIFICATIONS',
+    ],
   },
-  plugins: ['expo-dev-client', 'expo-sqlite', 'expo-secure-store'],
+  plugins: [
+    'expo-dev-client',
+    'expo-sqlite',
+    'expo-secure-store',
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission:
+          'LFT-STRAVA uses your location to record outdoor running, walking, cycling, and hiking routes and pace.',
+        locationAlwaysAndWhenInUsePermission:
+          'LFT-STRAVA uses background location during active workouts so recording continues when your screen locks or you switch apps.',
+        isAndroidBackgroundLocationEnabled: true,
+        isAndroidForegroundServiceEnabled: true,
+      },
+    ],
+  ],
   extra: {
     appEnv: process.env.EXPO_PUBLIC_APP_ENV ?? 'development',
     apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://10.0.2.2:3000/api/v1',
