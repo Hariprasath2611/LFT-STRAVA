@@ -1,6 +1,28 @@
 import { Injectable, type LoggerService } from '@nestjs/common';
 
-const REDACTED_KEYS = new Set(['password', 'token', 'authorization', 'secret', 'cookie']);
+const REDACTED_KEYS = new Set([
+  'password',
+  'newpassword',
+  'currentpassword',
+  'passwordhash',
+  'password_hash',
+  'token',
+  'accesstoken',
+  'refreshtoken',
+  'idtoken',
+  'resettoken',
+  'verificationtoken',
+  'tokenhash',
+  'token_hash',
+  'authorization',
+  'authorizationcode',
+  'codeverifier',
+  'nonce',
+  'secret',
+  'clientsecret',
+  'privatekey',
+  'cookie',
+]);
 
 function sanitizeMeta(meta?: Record<string, unknown>): Record<string, unknown> | undefined {
   if (!meta) return undefined;

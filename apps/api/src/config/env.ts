@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const DEV_ONLY_JWT_SECRET = 'dev-only-insecure-jwt-secret-change-before-production-0000';
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -20,6 +22,20 @@ const envSchema = z.object({
   REDIS_HOST: z.string().min(1).default('127.0.0.1'),
   REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
   REDIS_PASSWORD: z.string().optional(),
+  JWT_ACCESS_SECRET: z.string().min(32).default(DEV_ONLY_JWT_SECRET),
+  JWT_ISSUER: z.string().min(1).default('lft-strava-api'),
+  JWT_AUDIENCE: z.string().min(1).default('lft-strava-mobile'),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  EMAIL_VERIFY_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
+  EMAIL_PROVIDER: z.enum(['console', 'noop']).default('console'),
+  GOOGLE_OAUTH_CLIENT_IDS: z.string().default(''),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().default(''),
+  APPLE_OAUTH_CLIENT_IDS: z.string().default(''),
+  APPLE_OAUTH_TEAM_ID: z.string().default(''),
+  APPLE_OAUTH_KEY_ID: z.string().default(''),
+  APPLE_OAUTH_PRIVATE_KEY: z.string().default(''),
 });
 
 export type ApiEnvConfig = z.infer<typeof envSchema>;
@@ -35,6 +51,14 @@ export function validateApiEnv(raw: Record<string, unknown>): ApiEnvConfig {
   if (parsed.data.DATABASE_POOL_MIN > parsed.data.DATABASE_POOL_MAX) {
     throw new Error(
       'Invalid API environment configuration: DATABASE_POOL_MIN cannot exceed DATABASE_POOL_MAX',
+    );
+  }
+  if (
+    (parsed.data.NODE_ENV === 'staging' || parsed.data.NODE_ENV === 'production') &&
+    parsed.data.JWT_ACCESS_SECRET === DEV_ONLY_JWT_SECRET
+  ) {
+    throw new Error(
+      'Invalid API environment configuration: JWT_ACCESS_SECRET must be set to a unique secret in staging/production',
     );
   }
   return parsed.data;
