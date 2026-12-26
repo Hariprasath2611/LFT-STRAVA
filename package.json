@@ -1,0 +1,32 @@
+{
+  "name": "lft-strava-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @lft-strava/api dev",
+    "dev:worker": "pnpm --filter @lft-strava/worker dev",
+    "dev:mobile": "pnpm --filter @lft-strava/mobile start",
+    "build": "pnpm --filter @lft-strava/shared build && pnpm --filter @lft-strava/api build && pnpm --filter @lft-strava/worker build",
+    "build:shared": "pnpm --filter @lft-strava/shared build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md}\"",
+    "test": "pnpm --filter @lft-strava/shared test && pnpm --filter @lft-strava/api test && pnpm --filter @lft-strava/worker test",
+    "infra:up": "docker compose -f infrastructure/local/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infrastructure/local/docker-compose.yml down",
+    "infra:logs": "docker compose -f infrastructure/local/docker-compose.yml logs -f",
+    "clean": "pnpm -r exec rm -rf dist coverage .turbo"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0"
+  }
+}

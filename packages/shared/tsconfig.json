@@ -1,0 +1,9 @@
+{
+  "extends": "@lft-strava/config/tsconfig.library.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "types": ["node", "jest"]
+  },
+  "include": ["src/**/*", "test/**/*"]
+}
