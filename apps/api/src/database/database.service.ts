@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { HttpException, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import type { ApiEnvConfig } from '../config/env';
@@ -72,6 +72,9 @@ export class DatabaseService implements QueryExecutor, OnModuleDestroy {
     } catch (error) {
       if (client) {
         await client.query('ROLLBACK').catch(() => undefined);
+      }
+      if (error instanceof HttpException) {
+        throw error;
       }
       throw mapDatabaseError(error);
     } finally {
