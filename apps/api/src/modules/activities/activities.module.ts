@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { ActivitiesController } from './activities.controller';
 
-/** Boundary placeholder — Unified activity envelope & idempotent sync ingestion. Not implemented in Milestone 01. */
-@Module({})
+@Module({
+  imports: [AuthModule],
+  controllers: [ActivitiesController],
+})
 export class ActivitiesModule {}

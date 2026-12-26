@@ -100,6 +100,95 @@ export class ActivitiesRepository extends BaseRepository {
     return res.rows;
   }
 
+  async findByIdForUser(
+    userId: string,
+    activityId: string,
+    includeDeleted = false,
+    executor?: QueryExecutor,
+  ): Promise<ActivityRecord | null> {
+    const deletedClause = includeDeleted ? '' : 'AND deleted_at_utc IS NULL';
+    const res = await this.execute<ActivityRecord>(
+      `SELECT * FROM activities WHERE id = $1 AND user_id = $2 ${deletedClause}`,
+      [activityId, userId],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async findByClientActivityId(
+    userId: string,
+    clientActivityId: string,
+    executor?: QueryExecutor,
+  ): Promise<ActivityRecord | null> {
+    const res = await this.execute<ActivityRecord>(
+      `SELECT * FROM activities WHERE user_id = $1 AND client_activity_id = $2`,
+      [userId, clientActivityId],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async updateWithVersionCheck(
+    userId: string,
+    activityId: string,
+    expectedVersion: number,
+    patch: { title?: string; visibility?: ActivityVisibility },
+    executor?: QueryExecutor,
+  ): Promise<
+    | { status: 'updated'; activity: ActivityRecord }
+    | { status: 'conflict'; currentVersion: number }
+    | { status: 'not_found' }
+  > {
+    const current = await this.findByIdForUser(userId, activityId, false, executor);
+    if (!current) {
+      return { status: 'not_found' };
+    }
+    if (current.version !== expectedVersion) {
+      return { status: 'conflict', currentVersion: current.version };
+    }
+    const res = await this.execute<ActivityRecord>(
+      `UPDATE activities
+       SET title = COALESCE($4, title),
+           visibility = COALESCE($5, visibility),
+           version = version + 1
+       WHERE id = $1 AND user_id = $2 AND version = $3 AND deleted_at_utc IS NULL
+       RETURNING *`,
+      [activityId, userId, expectedVersion, patch.title ?? null, patch.visibility ?? null],
+      executor,
+    );
+    if (!res.rows[0]) {
+      const latest = await this.findByIdForUser(userId, activityId, false, executor);
+      return latest
+        ? { status: 'conflict', currentVersion: latest.version }
+        : { status: 'not_found' };
+    }
+    return { status: 'updated', activity: res.rows[0] };
+  }
+
+  async softDeleteWithTombstone(
+    userId: string,
+    activityId: string,
+    expectedVersion: number,
+    executor?: QueryExecutor,
+  ): Promise<'deleted' | 'conflict' | 'not_found'> {
+    const current = await this.findByIdForUser(userId, activityId, false, executor);
+    if (!current) {
+      return 'not_found';
+    }
+    if (current.version !== expectedVersion) {
+      return 'conflict';
+    }
+    const res = await this.execute(
+      `UPDATE activities
+       SET deleted_at_utc = NOW(),
+           version = version + 1
+       WHERE id = $1 AND user_id = $2 AND version = $3 AND deleted_at_utc IS NULL`,
+      [activityId, userId, expectedVersion],
+      executor,
+    );
+    return (res.rowCount ?? 0) > 0 ? 'deleted' : 'conflict';
+  }
+
   async saveRouteGeometryWkt(
     activityId: string,
     rawLineStringZWkt: string,
