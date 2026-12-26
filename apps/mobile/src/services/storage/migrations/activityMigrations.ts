@@ -143,4 +143,52 @@ export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
       );
     `,
   },
+  {
+    version: 3,
+    name: '003_gps_point_diagnostics',
+    // Rebuild local_gps_points without ON DELETE CASCADE from local_active_session so
+    // GPS points survive completeActivity() deleting the transient active-session row.
+    upSql: `
+      CREATE TABLE local_gps_points_v3 (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        point_id         TEXT UNIQUE,
+        session_uuid     TEXT NOT NULL,
+        activity_id      TEXT REFERENCES local_activities(id) ON DELETE CASCADE,
+        segment_index    INTEGER NOT NULL DEFAULT 0 CHECK (segment_index >= 0),
+        seq_no           INTEGER NOT NULL CHECK (seq_no >= 0),
+        lat              REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+        lng              REAL NOT NULL CHECK (lng BETWEEN -180 AND 180),
+        alt_m            REAL,
+        h_acc_m          REAL CHECK (h_acc_m IS NULL OR h_acc_m >= 0),
+        v_acc_m          REAL CHECK (v_acc_m IS NULL OR v_acc_m >= 0),
+        speed_ms         REAL CHECK (speed_ms IS NULL OR speed_ms >= 0),
+        heading_deg      REAL CHECK (heading_deg IS NULL OR (heading_deg >= 0 AND heading_deg <= 360)),
+        recorded_at_utc  TEXT NOT NULL,
+        is_mocked        INTEGER NOT NULL DEFAULT 0 CHECK (is_mocked IN (0, 1)),
+        gap_after        INTEGER NOT NULL DEFAULT 0 CHECK (gap_after IN (0, 1)),
+        accepted         INTEGER NOT NULL DEFAULT 1 CHECK (accepted IN (0, 1)),
+        rejection_reason TEXT,
+        CONSTRAINT ux_local_gps_points_v3_session_seq UNIQUE (session_uuid, segment_index, seq_no)
+      );
+
+      INSERT INTO local_gps_points_v3 (
+        id, session_uuid, segment_index, seq_no, lat, lng, alt_m,
+        h_acc_m, v_acc_m, speed_ms, recorded_at_utc, is_mocked, gap_after, accepted
+      )
+      SELECT
+        id, session_uuid, segment_index, seq_no, lat, lng, alt_m,
+        h_acc_m, v_acc_m, speed_ms, recorded_at_utc, is_mocked, gap_after, 1
+      FROM local_gps_points;
+
+      DROP TABLE local_gps_points;
+      ALTER TABLE local_gps_points_v3 RENAME TO local_gps_points;
+
+      CREATE INDEX IF NOT EXISTS ix_local_gps_points_session_order
+        ON local_gps_points (session_uuid, accepted, segment_index, seq_no);
+
+      CREATE INDEX IF NOT EXISTS ix_local_gps_points_activity_order
+        ON local_gps_points (activity_id, accepted, segment_index, seq_no)
+        WHERE activity_id IS NOT NULL;
+    `,
+  },
 ];
