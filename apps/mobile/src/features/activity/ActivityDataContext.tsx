@@ -8,6 +8,7 @@ import type {
 import { logger } from '../../services/logger';
 import { LocalActivityRepository } from '../../services/storage/localActivityRepository';
 import { LocalGpsPointRepository } from '../../services/storage/localGpsPointRepository';
+import { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
 import { useAuth } from '../auth/AuthContext';
 
@@ -30,6 +31,7 @@ export interface ActivityDataContextValue {
   getRepositories: () => Promise<{
     activityRepo: LocalActivityRepository;
     gpsPointRepo: LocalGpsPointRepository;
+    indoorRepo: LocalIndoorRepository;
   }>;
 }
 
@@ -44,6 +46,7 @@ export function ActivityDataProvider({
   const dbRef = useRef<SqliteExecutor | null>(null);
   const repoRef = useRef<LocalActivityRepository | null>(null);
   const gpsRepoRef = useRef<LocalGpsPointRepository | null>(null);
+  const indoorRepoRef = useRef<LocalIndoorRepository | null>(null);
 
   const [activities, setActivities] = useState<ActivityDomainRecord[]>([]);
   const [syncSummary, setSyncSummary] = useState<SyncQueueSummary>(EMPTY_SYNC_SUMMARY);
@@ -54,17 +57,24 @@ export function ActivityDataProvider({
   const ensureRepositories = useCallback(async (): Promise<{
     activityRepo: LocalActivityRepository;
     gpsPointRepo: LocalGpsPointRepository;
+    indoorRepo: LocalIndoorRepository;
   }> => {
-    if (repoRef.current && gpsRepoRef.current) {
-      return { activityRepo: repoRef.current, gpsPointRepo: gpsRepoRef.current };
+    if (repoRef.current && gpsRepoRef.current && indoorRepoRef.current) {
+      return {
+        activityRepo: repoRef.current,
+        gpsPointRepo: gpsRepoRef.current,
+        indoorRepo: indoorRepoRef.current,
+      };
     }
     const db = await openLocalDatabase();
     dbRef.current = db;
     const activityRepo = new LocalActivityRepository(db);
     const gpsPointRepo = new LocalGpsPointRepository(db);
+    const indoorRepo = new LocalIndoorRepository(db);
     repoRef.current = activityRepo;
     gpsRepoRef.current = gpsPointRepo;
-    return { activityRepo, gpsPointRepo };
+    indoorRepoRef.current = indoorRepo;
+    return { activityRepo, gpsPointRepo, indoorRepo };
   }, []);
 
   useEffect(() => {
@@ -73,6 +83,7 @@ export function ActivityDataProvider({
       dbRef.current = null;
       repoRef.current = null;
       gpsRepoRef.current = null;
+      indoorRepoRef.current = null;
       void db?.closeAsync().catch(() => undefined);
     };
   }, []);
