@@ -1,0 +1,67 @@
+# Local development infrastructure for LFT-STRAVA (PostgreSQL + PostGIS and Redis)
+# Usage:
+#   cp infrastructure/local/.env.example infrastructure/local/.env
+#   docker compose -f infrastructure/local/docker-compose.yml up -d
+#
+# Note: No production database schemas or feature migrations are created in Milestone 01.
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5-alpine
+    container_name: lft-strava-postgres
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lft_strava_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-lft_strava}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lft_strava_local_only}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-postgis.sql:/docker-entrypoint-initdb.d/01-init-postgis.sql:ro
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-lft_strava} -d ${POSTGRES_DB:-lft_strava_dev}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: lft-strava-redis
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        '${REDIS_PASSWORD:-lft_strava_redis_local}',
+      ]
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'redis-cli -a ${REDIS_PASSWORD:-lft_strava_redis_local} ping | grep -q PONG',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  postgres_data:
+    name: lft-strava-postgres-data
+  redis_data:
+    name: lft-strava-redis-data
