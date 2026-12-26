@@ -1,18 +1,9 @@
 import React, { useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import type { AuthStackParamList } from '../../../navigation/RootNavigator';
-import { colors, radii, spacing } from '../../../theme/tokens';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { Button, ScreenContainer, ScreenHeader, SessionExpiredBanner, TextField } from '../../../components';
+import type { AuthStackParamList } from '../../../navigation/types';
+import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAuth } from '../AuthContext';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
@@ -22,162 +13,146 @@ export function RegisterScreen({ navigation }: Props): React.JSX.Element {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   async function handleSubmit(): Promise<void> {
-    if (!fullName.trim() || !email.trim() || !password) return;
+    if (fullName.trim().length < 2 || !email.trim() || password.length < 10) {
+      setValidationError('Enter your name, valid email, and a 10+ character password.');
+      return;
+    }
+    setValidationError(null);
     try {
       await register(fullName, email, password);
     } catch {
-      // Error surfaced through AuthContext.
+      // AuthContext displays backend error state.
     }
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="stripes" scroll>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.container}
+        style={styles.flex}
       >
-        <Text style={styles.eyebrow}>LFT-STRAVA</Text>
-        <Text style={styles.title}>Create Account</Text>
-        <Text style={styles.subtitle}>Min 10 characters with upper, lower, and a digit.</Text>
+        <View style={styles.content}>
+          <ScreenHeader
+            eyebrow="LFT-STRAVA"
+            onBack={() => {
+              clearError();
+              navigation.goBack();
+            }}
+            subtitle="Every run, ride and rep in one place."
+            title="Create account"
+          />
 
-        {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+          {error || validationError ? (
+            <SessionExpiredBanner message={error ?? validationError ?? ''} />
+          ) : null}
+
+          <View style={styles.form}>
+            <TextField
+              autoComplete="name"
+              label="Full name"
+              onChangeText={(val) => {
+                if (error) clearError();
+                if (validationError) setValidationError(null);
+                setFullName(val);
+              }}
+              placeholder="Your name"
+              value={fullName}
+            />
+
+            <TextField
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              label="Email"
+              onChangeText={(val) => {
+                if (error) clearError();
+                if (validationError) setValidationError(null);
+                setEmail(val);
+              }}
+              placeholder="athlete@example.com"
+              value={email}
+            />
+
+            <TextField
+              autoComplete="new-password"
+              helperText="Min 10 characters with uppercase, lowercase, and a digit."
+              isPassword
+              label="Password"
+              onChangeText={(val) => {
+                if (error) clearError();
+                if (validationError) setValidationError(null);
+                setPassword(val);
+              }}
+              placeholder="Create a strong password"
+              value={password}
+            />
           </View>
-        ) : null}
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Full Name</Text>
-          <TextInput
-            autoComplete="name"
-            onChangeText={(val) => {
-              if (error) clearError();
-              setFullName(val);
-            }}
-            placeholder="Your name"
-            placeholderTextColor={colors.textSecondary}
-            style={styles.input}
-            value={fullName}
-          />
+          <View style={styles.actions}>
+            <Button
+              label="Create account"
+              loading={isBusy}
+              onPress={() => void handleSubmit()}
+              testID="register-submit"
+              variant="primary"
+            />
+            <Button
+              disabled={isBusy}
+              label="Continue with Google"
+              onPress={() => void loginWithOAuth('google')}
+              variant="secondaryOutline"
+            />
+            <Button
+              disabled={isBusy}
+              label="Continue with Apple"
+              onPress={() => void loginWithOAuth('apple')}
+              variant="secondaryOutline"
+            />
+          </View>
+
+          <View style={styles.footer}>
+            <Text style={styles.footerLabel}>Already have an account?</Text>
+            <Button
+              compact
+              label="Log in"
+              onPress={() => {
+                clearError();
+                navigation.navigate('Login');
+              }}
+              variant="ghost"
+            />
+          </View>
         </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            onChangeText={(val) => {
-              if (error) clearError();
-              setEmail(val);
-            }}
-            placeholder="athlete@example.com"
-            placeholderTextColor={colors.textSecondary}
-            style={styles.input}
-            value={email}
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            autoComplete="new-password"
-            onChangeText={(val) => {
-              if (error) clearError();
-              setPassword(val);
-            }}
-            placeholder="At least 10 characters"
-            placeholderTextColor={colors.textSecondary}
-            secureTextEntry
-            style={styles.input}
-            value={password}
-          />
-        </View>
-
-        <Pressable
-          disabled={isBusy}
-          onPress={() => void handleSubmit()}
-          style={[styles.primaryButton, isBusy && styles.disabled]}
-        >
-          {isBusy ? (
-            <ActivityIndicator color={colors.textInverse} />
-          ) : (
-            <Text style={styles.primaryButtonText}>Create Account</Text>
-          )}
-        </Pressable>
-
-        <View style={styles.oauthRow}>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => void loginWithOAuth('google')}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>Continue with Google</Text>
-          </Pressable>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => void loginWithOAuth('apple')}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>Continue with Apple</Text>
-          </Pressable>
-        </View>
-
-        <Pressable onPress={() => navigation.navigate('Login')} style={styles.backLink}>
-          <Text style={styles.linkText}>Already have an account? Sign In</Text>
-        </Pressable>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.bgCanvas },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: spacing.lg, gap: spacing.md },
-  eyebrow: { color: colors.brandPrimary, fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
-  title: { color: colors.textPrimary, fontSize: 30, fontWeight: '800' },
-  subtitle: { color: colors.textSecondary, fontSize: 13, marginBottom: spacing.xs },
-  errorBox: {
-    borderColor: colors.statusError,
-    borderWidth: 1,
-    borderRadius: radii.card,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceCard,
+  flex: { flex: 1 },
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
   },
-  errorText: { color: colors.statusError, fontSize: 13 },
-  fieldGroup: { gap: spacing.xs },
-  label: { color: colors.textSecondary, fontSize: 12 },
-  input: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.button,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 15,
+  form: {
+    gap: spacing.md,
   },
-  primaryButton: {
-    backgroundColor: colors.brandPrimary,
-    borderRadius: radii.button,
-    paddingVertical: spacing.md,
+  actions: {
+    gap: spacing.sm,
+  },
+  footer: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: spacing.xs,
+    justifyContent: 'center',
+    gap: spacing.xs,
   },
-  primaryButtonText: { color: colors.textInverse, fontSize: 15, fontWeight: '700' },
-  disabled: { opacity: 0.6 },
-  oauthRow: { gap: spacing.sm, marginTop: spacing.xs },
-  secondaryButton: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.button,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
+  footerLabel: {
+    ...typography.body,
+    color: colors.textSecondary,
   },
-  secondaryButtonText: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
-  backLink: { alignItems: 'center', marginTop: spacing.sm },
-  linkText: { color: colors.brandPrimary, fontSize: 13, fontWeight: '600' },
 });

@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import type { AuthStackParamList } from '../../../navigation/RootNavigator';
-import { colors, radii, spacing } from '../../../theme/tokens';
+  Button,
+  Card,
+  ScreenContainer,
+  ScreenHeader,
+  SessionExpiredBanner,
+  TextField,
+} from '../../../components';
+import type { AuthStackParamList } from '../../../navigation/types';
+import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAuth } from '../AuthContext';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
@@ -26,110 +26,83 @@ export function ForgotPasswordScreen({ navigation }: Props): React.JSX.Element {
       const msg = await forgotPassword(email);
       setConfirmation(msg);
     } catch {
-      // Error surfaced through AuthContext.
+      // AuthContext displays backend error state.
     }
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        <Text style={styles.eyebrow}>LFT-STRAVA</Text>
-        <Text style={styles.title}>Reset Password</Text>
-        <Text style={styles.subtitle}>
-          Enter your email to receive a short-lived, single-use reset link.
-        </Text>
+    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="stripes" scroll>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}
+      >
+        <View style={styles.content}>
+          <ScreenHeader
+            eyebrow="LFT-STRAVA"
+            onBack={() => {
+              clearError();
+              navigation.goBack();
+            }}
+            subtitle="Enter your email to receive a short-lived, single-use reset link."
+            title="Reset password"
+          />
 
-        {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+          {error ? <SessionExpiredBanner message={error} /> : null}
 
-        {confirmation ? (
-          <View style={styles.infoBox}>
-            <Text style={styles.infoText}>{confirmation}</Text>
-          </View>
-        ) : null}
+          {confirmation ? (
+            <Card style={styles.confirmationCard}>
+              <Text style={styles.confirmationText}>{confirmation}</Text>
+            </Card>
+          ) : null}
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
+          <TextField
             autoCapitalize="none"
             autoComplete="email"
             keyboardType="email-address"
+            label="Email"
             onChangeText={(val) => {
               if (error) clearError();
               setEmail(val);
             }}
             placeholder="athlete@example.com"
-            placeholderTextColor={colors.textSecondary}
-            style={styles.input}
             value={email}
           />
+
+          <Button
+            label="Send reset link"
+            loading={isBusy}
+            onPress={() => void handleSubmit()}
+            variant="primary"
+          />
+
+          <Button
+            compact
+            label="Back to Log in"
+            onPress={() => {
+              clearError();
+              navigation.goBack();
+            }}
+            variant="ghost"
+          />
         </View>
-
-        <Pressable
-          disabled={isBusy}
-          onPress={() => void handleSubmit()}
-          style={[styles.primaryButton, isBusy && styles.disabled]}
-        >
-          {isBusy ? (
-            <ActivityIndicator color={colors.textInverse} />
-          ) : (
-            <Text style={styles.primaryButtonText}>Send Reset Link</Text>
-          )}
-        </Pressable>
-
-        <Pressable onPress={() => navigation.goBack()} style={styles.backLink}>
-          <Text style={styles.linkText}>Back to Sign In</Text>
-        </Pressable>
-      </View>
-    </SafeAreaView>
+      </KeyboardAvoidingView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.bgCanvas },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: spacing.lg, gap: spacing.md },
-  eyebrow: { color: colors.brandPrimary, fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
-  title: { color: colors.textPrimary, fontSize: 30, fontWeight: '800' },
-  subtitle: { color: colors.textSecondary, fontSize: 13 },
-  errorBox: {
-    borderColor: colors.statusError,
-    borderWidth: 1,
-    borderRadius: radii.card,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceCard,
+  flex: { flex: 1 },
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
   },
-  errorText: { color: colors.statusError, fontSize: 13 },
-  infoBox: {
+  confirmationCard: {
     borderColor: colors.brandPrimary,
-    borderWidth: 1,
-    borderRadius: radii.card,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceCard,
   },
-  infoText: { color: colors.brandPrimary, fontSize: 13 },
-  fieldGroup: { gap: spacing.xs },
-  label: { color: colors.textSecondary, fontSize: 12 },
-  input: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.button,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 15,
+  confirmationText: {
+    ...typography.body,
+    color: colors.brandPrimary,
   },
-  primaryButton: {
-    backgroundColor: colors.brandPrimary,
-    borderRadius: radii.button,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  primaryButtonText: { color: colors.textInverse, fontSize: 15, fontWeight: '700' },
-  disabled: { opacity: 0.6 },
-  backLink: { alignItems: 'center', marginTop: spacing.sm },
-  linkText: { color: colors.textSecondary, fontSize: 13 },
 });

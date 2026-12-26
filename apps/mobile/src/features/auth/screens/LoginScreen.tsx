@@ -1,18 +1,9 @@
 import React, { useState } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import type { AuthStackParamList } from '../../../navigation/RootNavigator';
-import { colors, radii, spacing } from '../../../theme/tokens';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { Button, ScreenContainer, ScreenHeader, SessionExpiredBanner, TextField } from '../../../components';
+import type { AuthStackParamList } from '../../../navigation/types';
+import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAuth } from '../AuthContext';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
@@ -21,157 +12,145 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
   const { login, loginWithOAuth, error, clearError, isBusy } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
 
   async function handleSubmit(): Promise<void> {
-    if (!email.trim() || !password) return;
+    if (!email.trim() || !password) {
+      setLocalError('Enter both your email and password.');
+      return;
+    }
+    setLocalError(null);
     try {
       await login(email, password);
     } catch {
-      // Error surfaced through AuthContext.
+      // AuthContext displays backend error state.
     }
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="stripes" scroll>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.container}
+        style={styles.flex}
       >
-        <Text style={styles.eyebrow}>LFT-STRAVA</Text>
-        <Text style={styles.title}>Sign In</Text>
-        <Text style={styles.subtitle}>MOVE. TRACK. COMPETE. EVOLVE.</Text>
+        <View style={styles.content}>
+          <ScreenHeader
+            eyebrow="LFT-STRAVA"
+            subtitle="Sign in to track, review, and evolve."
+            title="Welcome back"
+          />
 
-        {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+          {error ? <SessionExpiredBanner message={error} /> : null}
+
+          <View style={styles.form}>
+            <TextField
+              autoCapitalize="none"
+              autoComplete="email"
+              error={localError && !email.trim() ? 'Email is required.' : null}
+              keyboardType="email-address"
+              label="Email"
+              onChangeText={(val) => {
+                if (error) clearError();
+                if (localError) setLocalError(null);
+                setEmail(val);
+              }}
+              placeholder="athlete@example.com"
+              value={email}
+            />
+
+            <TextField
+              autoComplete="password"
+              error={localError && !password ? 'Password is required.' : null}
+              isPassword
+              label="Password"
+              onChangeText={(val) => {
+                if (error) clearError();
+                if (localError) setLocalError(null);
+                setPassword(val);
+              }}
+              placeholder="Enter password"
+              value={password}
+            />
+
+            <View style={styles.forgotRow}>
+              <Button
+                compact
+                label="Forgot password?"
+                onPress={() => {
+                  clearError();
+                  navigation.navigate('ForgotPassword');
+                }}
+                variant="ghost"
+              />
+            </View>
           </View>
-        ) : null}
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            onChangeText={(val) => {
-              if (error) clearError();
-              setEmail(val);
-            }}
-            placeholder="athlete@example.com"
-            placeholderTextColor={colors.textSecondary}
-            style={styles.input}
-            value={email}
-          />
-        </View>
+          <View style={styles.actions}>
+            <Button
+              label="Log in"
+              loading={isBusy}
+              onPress={() => void handleSubmit()}
+              testID="login-submit"
+              variant="primary"
+            />
+            <Button
+              disabled={isBusy}
+              label="Continue with Google"
+              onPress={() => void loginWithOAuth('google')}
+              variant="secondaryOutline"
+            />
+            <Button
+              disabled={isBusy}
+              label="Continue with Apple"
+              onPress={() => void loginWithOAuth('apple')}
+              variant="secondaryOutline"
+            />
+          </View>
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            autoComplete="password"
-            onChangeText={(val) => {
-              if (error) clearError();
-              setPassword(val);
-            }}
-            placeholder="Enter password"
-            placeholderTextColor={colors.textSecondary}
-            secureTextEntry
-            style={styles.input}
-            value={password}
-          />
-        </View>
-
-        <Pressable
-          disabled={isBusy}
-          onPress={() => void handleSubmit()}
-          style={[styles.primaryButton, isBusy && styles.disabled]}
-        >
-          {isBusy ? (
-            <ActivityIndicator color={colors.textInverse} />
-          ) : (
-            <Text style={styles.primaryButtonText}>Sign In</Text>
-          )}
-        </Pressable>
-
-        <View style={styles.oauthRow}>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => void loginWithOAuth('google')}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>Continue with Google</Text>
-          </Pressable>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => void loginWithOAuth('apple')}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>Continue with Apple</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.footerLinks}>
-          <Pressable onPress={() => navigation.navigate('ForgotPassword')}>
-            <Text style={styles.linkText}>Forgot password?</Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('Register')}>
-            <Text style={styles.linkTextAccent}>Create account</Text>
-          </Pressable>
+          <View style={styles.footer}>
+            <Text style={styles.footerLabel}>New to LFT-STRAVA?</Text>
+            <Button
+              compact
+              label="Create account"
+              onPress={() => {
+                clearError();
+                navigation.navigate('Register');
+              }}
+              variant="ghost"
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.bgCanvas },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: spacing.lg, gap: spacing.md },
-  eyebrow: { color: colors.brandPrimary, fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
-  title: { color: colors.textPrimary, fontSize: 30, fontWeight: '800' },
-  subtitle: { color: colors.textSecondary, fontSize: 13, marginBottom: spacing.xs },
-  errorBox: {
-    borderColor: colors.statusError,
-    borderWidth: 1,
-    borderRadius: radii.card,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceCard,
+  flex: { flex: 1 },
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
   },
-  errorText: { color: colors.statusError, fontSize: 13 },
-  fieldGroup: { gap: spacing.xs },
-  label: { color: colors.textSecondary, fontSize: 12 },
-  input: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.button,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    fontSize: 15,
+  form: {
+    gap: spacing.md,
   },
-  primaryButton: {
-    backgroundColor: colors.brandPrimary,
-    borderRadius: radii.button,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-    marginTop: spacing.xs,
+  forgotRow: {
+    alignItems: 'flex-end',
+    marginTop: -spacing.xs,
   },
-  primaryButtonText: { color: colors.textInverse, fontSize: 15, fontWeight: '700' },
-  disabled: { opacity: 0.6 },
-  oauthRow: { gap: spacing.sm, marginTop: spacing.xs },
-  secondaryButton: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.button,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
+  actions: {
+    gap: spacing.sm,
   },
-  secondaryButtonText: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
-  footerLinks: {
+  footer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
   },
-  linkText: { color: colors.textSecondary, fontSize: 13 },
-  linkTextAccent: { color: colors.brandPrimary, fontSize: 13, fontWeight: '600' },
+  footerLabel: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
 });
