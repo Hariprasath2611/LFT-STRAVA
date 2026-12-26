@@ -5,8 +5,8 @@
   "description": "LFT-STRAVA background worker foundation (Redis + BullMQ)",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "ts-node src/main.ts",
-    "start": "node dist/main.js",
+    "dev": "tsc -p tsconfig.build.json && node --env-file-if-exists=.env --watch dist/main.js",
+    "start": "node --env-file-if-exists=.env dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest"
   },
