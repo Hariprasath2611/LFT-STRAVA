@@ -116,7 +116,7 @@ export class ActivitiesRepository extends BaseRepository {
          ST_GeomFromEWKT($2),
          CASE WHEN $3::TEXT IS NULL THEN NULL ELSE ST_GeomFromEWKT($3) END,
          $4,
-         ST_Envelope(ST_Force2D(ST_GeomFromEWKT($2)))
+         ST_Envelope(ST_Expand(ST_Force2D(ST_GeomFromEWKT($2)), 0.0000001))
        )
        ON CONFLICT (activity_id) DO UPDATE SET
          raw_geom = EXCLUDED.raw_geom,
