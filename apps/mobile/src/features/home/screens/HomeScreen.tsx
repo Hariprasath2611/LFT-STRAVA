@@ -11,6 +11,7 @@ import {
   ScreenContainer,
 } from '../../../components';
 import { colors, componentDimensions, radii, spacing, typography } from '../../../theme/tokens';
+import { useActivityData } from '../../activity/ActivityDataContext';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 
@@ -44,15 +45,17 @@ export function HomeScreen({
   onOpenChallenges,
 }: HomeScreenProps): React.JSX.Element {
   const { user, error } = useAuth();
+  const { activities, syncSummary, refresh } = useActivityData();
   const { distanceUnit, reduceMotion } = useAppPreferences();
   const [refreshing, setRefreshing] = useState(false);
 
   const firstName = user?.displayName?.split(/\s+/)[0] || 'Athlete';
   const showOfflineBanner = Boolean(error && error.toLowerCase().includes('offline'));
+  const completedActivities = activities.filter((a) => a.status === 'completed');
 
   function handleRefresh(): void {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 400);
+    void refresh().finally(() => setRefreshing(false));
   }
 
   return (
@@ -115,7 +118,7 @@ export function HomeScreen({
         </Card>
         <Card style={styles.statCard}>
           <Text style={styles.statLabel}>Activities</Text>
-          <Text style={styles.statValue}>0</Text>
+          <Text style={styles.statValue}>{completedActivities.length}</Text>
         </Card>
       </View>
 
@@ -144,7 +147,9 @@ export function HomeScreen({
         <View style={styles.rowText}>
           <Text style={styles.cardTitle}>Recent activities</Text>
           <Text style={styles.cardSubtitle}>
-            No recorded workouts yet. Tap to view activity history.
+            {activities.length === 0
+              ? 'No recorded workouts yet. Tap to view activity history.'
+              : `${activities.length} saved locally${syncSummary.totalUnsynced > 0 ? ` · ${syncSummary.totalUnsynced} pending sync` : ''}.`}
           </Text>
         </View>
         <Icon color={colors.textSecondary} name="chevronRight" size={20} />

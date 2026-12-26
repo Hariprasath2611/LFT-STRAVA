@@ -1,0 +1,139 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  ActivityDomainRecord,
+  ActivityHistoryFilter,
+  LocalActiveSessionRecord,
+  SyncQueueSummary,
+} from '@lft-strava/shared';
+import { logger } from '../../services/logger';
+import { LocalActivityRepository } from '../../services/storage/localActivityRepository';
+import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
+import { useAuth } from '../auth/AuthContext';
+
+const EMPTY_SYNC_SUMMARY: SyncQueueSummary = {
+  pending: 0,
+  uploading: 0,
+  failed: 0,
+  conflict: 0,
+  totalUnsynced: 0,
+};
+
+export interface ActivityDataContextValue {
+  activities: ActivityDomainRecord[];
+  syncSummary: SyncQueueSummary;
+  interruptedSession: LocalActiveSessionRecord | null;
+  isLoading: boolean;
+  loadError: string | null;
+  refresh: (filter?: ActivityHistoryFilter) => Promise<void>;
+  listFiltered: (filter: ActivityHistoryFilter) => Promise<ActivityDomainRecord[]>;
+}
+
+const ActivityDataContext = createContext<ActivityDataContextValue | null>(null);
+
+export function ActivityDataProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const { user, status } = useAuth();
+  const dbRef = useRef<SqliteExecutor | null>(null);
+  const repoRef = useRef<LocalActivityRepository | null>(null);
+
+  const [activities, setActivities] = useState<ActivityDomainRecord[]>([]);
+  const [syncSummary, setSyncSummary] = useState<SyncQueueSummary>(EMPTY_SYNC_SUMMARY);
+  const [interruptedSession, setInterruptedSession] = useState<LocalActiveSessionRecord | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const ensureRepo = useCallback(async (): Promise<LocalActivityRepository> => {
+    if (repoRef.current) {
+      return repoRef.current;
+    }
+    const db = await openLocalDatabase();
+    dbRef.current = db;
+    const repo = new LocalActivityRepository(db);
+    repoRef.current = repo;
+    return repo;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      const db = dbRef.current;
+      dbRef.current = null;
+      repoRef.current = null;
+      void db?.closeAsync().catch(() => undefined);
+    };
+  }, []);
+
+  const refresh = useCallback(
+    async (filter?: ActivityHistoryFilter): Promise<void> => {
+      if (status !== 'authenticated' || !user?.id) {
+        setActivities([]);
+        setSyncSummary(EMPTY_SYNC_SUMMARY);
+        setInterruptedSession(null);
+        setLoadError(null);
+        return;
+      }
+
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const repo = await ensureRepo();
+        const recovery = await repo.recoverInterruptedState(user.id);
+        const [rows, summary] = await Promise.all([
+          repo.listActivities(user.id, filter),
+          repo.getSyncQueueSummary(user.id),
+        ]);
+        setInterruptedSession(recovery.interruptedSession);
+        setActivities(rows);
+        setSyncSummary(summary);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Unable to read local activity storage.';
+        logger.error('Failed to load local activity data', { error: message });
+        setLoadError(message);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [ensureRepo, status, user?.id],
+  );
+
+  const listFiltered = useCallback(
+    async (filter: ActivityHistoryFilter): Promise<ActivityDomainRecord[]> => {
+      if (status !== 'authenticated' || !user?.id) {
+        return [];
+      }
+      const repo = await ensureRepo();
+      return repo.listActivities(user.id, filter);
+    },
+    [ensureRepo, status, user?.id],
+  );
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const value = useMemo<ActivityDataContextValue>(
+    () => ({
+      activities,
+      syncSummary,
+      interruptedSession,
+      isLoading,
+      loadError,
+      refresh,
+      listFiltered,
+    }),
+    [activities, interruptedSession, isLoading, listFiltered, loadError, refresh, syncSummary],
+  );
+
+  return <ActivityDataContext.Provider value={value}>{children}</ActivityDataContext.Provider>;
+}
+
+export function useActivityData(): ActivityDataContextValue {
+  const ctx = useContext(ActivityDataContext);
+  if (!ctx) {
+    throw new Error('useActivityData must be used inside an ActivityDataProvider.');
+  }
+  return ctx;
+}

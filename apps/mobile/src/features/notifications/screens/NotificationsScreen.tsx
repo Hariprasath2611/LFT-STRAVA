@@ -8,6 +8,7 @@ import {
   ScreenHeader,
 } from '../../../components';
 import { colors, spacing, typography } from '../../../theme/tokens';
+import { useActivityData } from '../../activity/ActivityDataContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 
 export interface NotificationsScreenProps {
@@ -16,10 +17,11 @@ export interface NotificationsScreenProps {
 
 /**
  * Approved Notifications layout (UI-desing/Notifications.png) — shell only.
- * Includes honest offline sync queue placeholder card.
+ * Displays real local offline sync queue count from SQLite.
  */
 export function NotificationsScreen({ onBack }: NotificationsScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
+  const { syncSummary } = useActivityData();
 
   return (
     <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
@@ -30,8 +32,13 @@ export function NotificationsScreen({ onBack }: NotificationsScreenProps): React
       />
 
       <Card style={styles.syncCard}>
-        <Badge label="Offline sync queue" tone="neutral" />
-        <Text style={styles.syncTitle}>0 activities pending upload</Text>
+        <Badge
+          label="Offline sync queue"
+          tone={syncSummary.totalUnsynced > 0 ? 'warning' : 'neutral'}
+        />
+        <Text style={styles.syncTitle}>
+          {syncSummary.totalUnsynced} {syncSummary.totalUnsynced === 1 ? 'activity' : 'activities'} pending upload
+        </Text>
         <Text style={styles.syncSubtitle}>
           Offline workout recordings will surface here when the sync queue is connected.
         </Text>

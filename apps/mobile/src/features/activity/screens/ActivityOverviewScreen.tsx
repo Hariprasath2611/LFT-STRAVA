@@ -17,6 +17,7 @@ import {
 } from '../../../components';
 import { colors, componentDimensions, spacing, typography } from '../../../theme/tokens';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
+import { useActivityData } from '../ActivityDataContext';
 
 export interface ActivityOverviewScreenProps {
   onOpenHistory: () => void;
@@ -48,6 +49,7 @@ export function ActivityOverviewScreen({
   onOpenHistory,
 }: ActivityOverviewScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
+  const { activities, syncSummary, interruptedSession } = useActivityData();
   const [selected, setSelected] = useState<ActivityType>('running');
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -66,9 +68,18 @@ export function ActivityOverviewScreen({
             variant="secondaryDark"
           />
         }
-        subtitle="Hybrid MVP sports — recording engines connect in Milestone 05+."
+        subtitle={`Hybrid MVP sports · ${activities.length} saved locally · ${syncSummary.totalUnsynced} pending sync`}
         title="What are we doing?"
       />
+
+      {interruptedSession ? (
+        <Card style={styles.noticeCard}>
+          <Badge label="Recovery detected" tone="warning" />
+          <Text style={styles.noticeText}>
+            Interrupted {interruptedSession.sportType} session ({interruptedSession.status}) found in local SQLite. Recovery UI connects with the tracking engine milestone.
+          </Text>
+        </Card>
+      ) : null}
 
       <View style={styles.grid}>
         {ALL_ACTIVITIES.map((sport) => {
