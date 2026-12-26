@@ -37,11 +37,15 @@ describe('Mobile navigation guards & auth-aware routing', () => {
     expect(canAccessProtectedRoute('authenticated')).toBe(true);
   });
 
-  it('exposes the exact 3 unauthenticated auth routes and 8 protected stack routes', () => {
+  it('exposes the exact 3 unauthenticated auth routes and 12 protected stack routes', () => {
     expect(PUBLIC_ROUTES).toEqual(['Login', 'Register', 'ForgotPassword']);
     expect(PROTECTED_ROUTES).toEqual([
       'MainTabs',
       'LiveTracking',
+      'GymSetup',
+      'GymWorkout',
+      'SwimmingSetup',
+      'SwimmingSession',
       'Settings',
       'Goals',
       'Notifications',
