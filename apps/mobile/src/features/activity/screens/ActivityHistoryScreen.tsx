@@ -195,9 +195,13 @@ export function ActivityHistoryScreen({
               </View>
               <Text style={styles.itemMeta}>
                 {SPORT_LABELS[activity.sportType]} · {activity.localDate} · {formatDurationSeconds(activity.durationSeconds)}
-                {activity.distanceMeters > 0
-                  ? ` · ${(distanceUnit === 'mi' ? metersToMiles(activity.distanceMeters) : metersToKilometers(activity.distanceMeters)).toFixed(2)} ${distanceUnit}`
-                  : ''}
+                {activity.sportType === 'gym'
+                  ? ` · ${activity.metadata.exerciseCount ?? 0} ex · ${activity.metadata.setCount ?? 0} sets`
+                  : activity.sportType === 'swimming'
+                    ? ` · ${activity.metadata.lapCount ?? 0} laps · ${Math.round(activity.distanceMeters)} m`
+                    : activity.distanceMeters > 0
+                      ? ` · ${(distanceUnit === 'mi' ? metersToMiles(activity.distanceMeters) : metersToKilometers(activity.distanceMeters)).toFixed(2)} ${distanceUnit}`
+                      : ''}
               </Text>
               <View style={styles.badgeRow}>
                 <Badge label={activity.status.replaceAll('_', ' ')} tone={activity.status === 'completed' ? 'brand' : 'warning'} />

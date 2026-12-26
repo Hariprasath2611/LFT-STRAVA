@@ -17,6 +17,10 @@ import { ChallengesScreen } from '../features/challenges/screens/ChallengesScree
 import { ExploreScreen } from '../features/explore/screens/ExploreScreen';
 import { GoalsScreen } from '../features/goals/screens/GoalsScreen';
 import { LiveTrackingScreen } from '../features/gps/screens/LiveTrackingScreen';
+import { GymSetupScreen } from '../features/indoor/screens/GymSetupScreen';
+import { GymWorkoutScreen } from '../features/indoor/screens/GymWorkoutScreen';
+import { SwimmingSessionScreen } from '../features/indoor/screens/SwimmingSessionScreen';
+import { SwimmingSetupScreen } from '../features/indoor/screens/SwimmingSetupScreen';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { NotificationsScreen } from '../features/notifications/screens/NotificationsScreen';
 import { EditProfileScreen } from '../features/profile/screens/EditProfileScreen';
@@ -78,10 +82,14 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
       case 'Activity':
         return (
           <ActivityOverviewScreen
+            onOpenGymSetup={() => navigation.navigate('GymSetup')}
+            onOpenGymWorkout={() => navigation.navigate('GymWorkout')}
             onOpenHistory={() => navigation.navigate('ActivityHistory')}
             onOpenLiveTracking={(sportType) =>
               navigation.navigate('LiveTracking', { sportType })
             }
+            onOpenSwimSession={() => navigation.navigate('SwimmingSession')}
+            onOpenSwimSetup={() => navigation.navigate('SwimmingSetup')}
           />
         );
       case 'Challenges':
@@ -150,6 +158,28 @@ export function RootNavigator(): React.JSX.Element {
                 sportType={route.params.sportType}
               />
             )}
+          </AppStack.Screen>
+          <AppStack.Screen name="GymSetup">
+            {({ navigation }) => (
+              <GymSetupScreen
+                onBack={() => navigation.goBack()}
+                onStarted={() => navigation.replace('GymWorkout')}
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="GymWorkout">
+            {({ navigation }) => <GymWorkoutScreen onExit={() => navigation.goBack()} />}
+          </AppStack.Screen>
+          <AppStack.Screen name="SwimmingSetup">
+            {({ navigation }) => (
+              <SwimmingSetupScreen
+                onBack={() => navigation.goBack()}
+                onStarted={() => navigation.replace('SwimmingSession')}
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="SwimmingSession">
+            {({ navigation }) => <SwimmingSessionScreen onExit={() => navigation.goBack()} />}
           </AppStack.Screen>
           <AppStack.Screen name="Settings">
             {({ navigation }) => (

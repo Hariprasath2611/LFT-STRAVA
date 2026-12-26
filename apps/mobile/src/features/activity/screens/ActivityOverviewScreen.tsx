@@ -18,12 +18,17 @@ import {
 } from '../../../components';
 import { colors, componentDimensions, spacing, typography } from '../../../theme/tokens';
 import { useGpsTracking } from '../../gps/GpsTrackingContext';
+import { useIndoorActivity } from '../../indoor/IndoorActivityContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useActivityData } from '../ActivityDataContext';
 
 export interface ActivityOverviewScreenProps {
   onOpenHistory: () => void;
   onOpenLiveTracking: (sportType: OutdoorGpsActivity) => void;
+  onOpenGymSetup: () => void;
+  onOpenGymWorkout: () => void;
+  onOpenSwimSetup: () => void;
+  onOpenSwimSession: () => void;
 }
 
 const SPORT_LABELS: Record<ActivityType, string> = {
@@ -52,10 +57,15 @@ const SPORT_ICONS: Record<ActivityType, IconName> = {
 export function ActivityOverviewScreen({
   onOpenHistory,
   onOpenLiveTracking,
+  onOpenGymSetup,
+  onOpenGymWorkout,
+  onOpenSwimSetup,
+  onOpenSwimSession,
 }: ActivityOverviewScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
   const { activities, syncSummary, interruptedSession, refresh } = useActivityData();
   const { startOutdoorRecording, restoreSession, discardRecording, isBusy } = useGpsTracking();
+  const indoor = useIndoorActivity();
 
   const [selected, setSelected] = useState<ActivityType>('running');
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,10 +75,12 @@ export function ActivityOverviewScreen({
 
   async function handleStart(): Promise<void> {
     setNotice(null);
-    if (!isOutdoor) {
-      setNotice(
-        `${SPORT_LABELS[selected]} manual recording engine is scheduled for Milestone 07.`,
-      );
+    if (selected === 'gym') {
+      onOpenGymSetup();
+      return;
+    }
+    if (selected === 'swimming') {
+      onOpenSwimSetup();
       return;
     }
 
@@ -86,9 +98,29 @@ export function ActivityOverviewScreen({
   }
 
   async function handleRecover(action: 'resume' | 'discard'): Promise<void> {
-    if (!interruptedSession || interruptedSession.engineType !== 'outdoor_gps') {
+    if (!interruptedSession) {
       return;
     }
+    if (interruptedSession.engineType === 'indoor_manual') {
+      const restored = await indoor.restoreSession(interruptedSession.sessionUuid);
+      if (!restored) {
+        setNotice('Unable to recover interrupted indoor session.');
+        return;
+      }
+      if (action === 'discard') {
+        await indoor.discardRecording();
+        await refresh();
+        setNotice('Interrupted indoor session discarded.');
+        return;
+      }
+      if (interruptedSession.sportType === 'gym') {
+        onOpenGymWorkout();
+      } else {
+        onOpenSwimSession();
+      }
+      return;
+    }
+
     const restored = await restoreSession(interruptedSession.sessionUuid);
     if (!restored) {
       setNotice('Unable to recover interrupted session.');
@@ -119,7 +151,7 @@ export function ActivityOverviewScreen({
         title="What are we doing?"
       />
 
-      {interruptedSession && interruptedSession.engineType === 'outdoor_gps' ? (
+      {interruptedSession ? (
         <Card style={styles.recoveryCard}>
           <Badge label="Interrupted recording found" tone="warning" />
           <Text style={styles.recoveryText}>
@@ -128,7 +160,7 @@ export function ActivityOverviewScreen({
           <View style={styles.recoveryActions}>
             <Button
               compact
-              disabled={isBusy}
+              disabled={isBusy || indoor.isBusy}
               label="Resume / Review"
               onPress={() => void handleRecover('resume')}
               style={styles.recoveryBtn}
@@ -136,7 +168,7 @@ export function ActivityOverviewScreen({
             />
             <Button
               compact
-              disabled={isBusy}
+              disabled={isBusy || indoor.isBusy}
               label="Discard"
               onPress={() => void handleRecover('discard')}
               style={styles.recoveryBtn}

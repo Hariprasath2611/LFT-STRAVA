@@ -10,6 +10,10 @@ export type AuthStackParamList = {
 export type AppStackParamList = {
   MainTabs: { initialTab?: MainTabKey } | undefined;
   LiveTracking: { sportType: OutdoorGpsActivity };
+  GymSetup: undefined;
+  GymWorkout: undefined;
+  SwimmingSetup: undefined;
+  SwimmingSession: undefined;
   Settings: undefined;
   Goals: undefined;
   Notifications: undefined;
