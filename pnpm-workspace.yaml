@@ -1,3 +1,7 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+minimumReleaseAgeExclude:
+  - bullmq@6.9.2
+allowBuilds:
+  msgpackr-extract: false

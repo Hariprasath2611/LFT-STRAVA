@@ -78,6 +78,7 @@ export class ReadinessService {
     });
 
     try {
+      redis.on('error', () => undefined);
       await redis.connect();
       const reply = await redis.ping();
       const latencyMs = Date.now() - started;
