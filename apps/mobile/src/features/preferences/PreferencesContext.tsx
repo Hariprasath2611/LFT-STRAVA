@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useMemo, useState } from 'react';
 import type { DistanceUnit, RouteMaskingRadiusMeters } from '@lft-strava/shared';
-import { DEFAULT_ROUTE_MASKING_RADIUS_M } from '@lft-strava/shared';
+import { DEFAULT_ROUTE_MASKING_RADIUS_METERS } from '@lft-strava/shared';
 
 export interface AppPreferencesValue {
   distanceUnit: DistanceUnit;
@@ -31,7 +31,7 @@ export function PreferencesProvider({
   const [reduceMotion, setReduceMotion] = useState(false);
   const [hideRouteStartEnd, setHideRouteStartEnd] = useState(true);
   const [maskRadiusM, setMaskRadiusM] = useState<RouteMaskingRadiusMeters>(
-    DEFAULT_ROUTE_MASKING_RADIUS_M,
+    DEFAULT_ROUTE_MASKING_RADIUS_METERS,
   );
 
   const value = useMemo<AppPreferencesValue>(

@@ -1,139 +1,175 @@
 import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ALL_ACTIVITIES } from '@lft-strava/shared';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  createNativeStackNavigator,
+  type NativeStackNavigationProp,
+} from '@react-navigation/native-stack';
+import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getMobileEnv } from '../config/env';
+import { BottomTabBar, type MainTabKey } from '../components/BottomTabBar';
+import { ActivityHistoryScreen } from '../features/activity/screens/ActivityHistoryScreen';
+import { ActivityOverviewScreen } from '../features/activity/screens/ActivityOverviewScreen';
 import { useAuth } from '../features/auth/AuthContext';
 import { ForgotPasswordScreen } from '../features/auth/screens/ForgotPasswordScreen';
 import { LoginScreen } from '../features/auth/screens/LoginScreen';
 import { RegisterScreen } from '../features/auth/screens/RegisterScreen';
-import { checkSecureStoreReadiness } from '../services/storage/secureStore';
-import { checkSqliteReadiness } from '../services/storage/sqlite';
-import { colors, radii, spacing } from '../theme/tokens';
-
-export type AuthStackParamList = {
-  Login: undefined;
-  Register: undefined;
-  ForgotPassword: undefined;
-};
-
-export type AppStackParamList = {
-  FoundationStatus: undefined;
-};
+import { ChallengesScreen } from '../features/challenges/screens/ChallengesScreen';
+import { ExploreScreen } from '../features/explore/screens/ExploreScreen';
+import { GoalsScreen } from '../features/goals/screens/GoalsScreen';
+import { HomeScreen } from '../features/home/screens/HomeScreen';
+import { NotificationsScreen } from '../features/notifications/screens/NotificationsScreen';
+import { EditProfileScreen } from '../features/profile/screens/EditProfileScreen';
+import { ProfileScreen } from '../features/profile/screens/ProfileScreen';
+import { PrivacyScreen } from '../features/settings/screens/PrivacyScreen';
+import { SettingsScreen } from '../features/settings/screens/SettingsScreen';
+import { colors, radii, spacing, typography } from '../theme/tokens';
+import { resolveBackTab, resolveRootBranch } from './navigationGuards';
+import type { AppStackParamList, AuthStackParamList } from './types';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
 
-function FoundationStatusScreen(): React.JSX.Element {
-  const env = getMobileEnv();
-  const { user, logout, logoutAll, isBusy } = useAuth();
-  const [sqliteState, setSqliteState] = useState('checking...');
-  const [secureState, setSecureState] = useState('checking...');
-
-  useEffect(() => {
-    let mounted = true;
-    void checkSqliteReadiness().then((res) => {
-      if (mounted) {
-        setSqliteState(res.ready ? `ready (${res.mode ?? 'ok'})` : 'unavailable');
-      }
-    });
-    void checkSecureStoreReadiness().then((ok) => {
-      if (mounted) {
-        setSecureState(ok ? 'available' : 'unavailable');
-      }
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
+function SplashLoadingScreen(): React.JSX.Element {
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        <Text style={styles.eyebrow}>LFT-STRAVA</Text>
-        <Text style={styles.title}>Authenticated Session</Text>
-        <Text style={styles.subtitle}>MOVE. TRACK. COMPETE. EVOLVE.</Text>
-
-        {user ? (
-          <View style={styles.card}>
-            <Text style={styles.label}>Signed in as ({user.role})</Text>
-            <Text style={styles.value}>
-              {user.displayName} · @{user.username}
-            </Text>
-            <Text style={styles.label}>
-              {user.email} · {user.emailVerified ? 'Verified' : 'Unverified (soft verification)'}
-            </Text>
-          </View>
-        ) : null}
-
-        <View style={styles.card}>
-          <Text style={styles.label}>Environment · API Base URL</Text>
-          <Text style={styles.value}>
-            {env.appEnv} · {env.apiBaseUrl}
-          </Text>
-        </View>
-
-        <View style={styles.row}>
-          <View style={[styles.card, styles.halfCard]}>
-            <Text style={styles.label}>SQLite (WAL)</Text>
-            <Text style={styles.value}>{sqliteState}</Text>
-          </View>
-          <View style={[styles.card, styles.halfCard]}>
-            <Text style={styles.label}>SecureStore</Text>
-            <Text style={styles.value}>{secureState}</Text>
-          </View>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.label}>Shared Package Check (Hybrid MVP Sports)</Text>
-          <Text style={styles.value}>{ALL_ACTIVITIES.join(' · ')}</Text>
-        </View>
-
-        <View style={styles.row}>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => void logout()}
-            style={[styles.actionButton, styles.halfCard]}
-          >
-            <Text style={styles.actionText}>Sign Out</Text>
-          </Pressable>
-          <Pressable
-            disabled={isBusy}
-            onPress={() => void logoutAll()}
-            style={[styles.actionButton, styles.halfCard]}
-          >
-            <Text style={styles.actionTextDanger}>Sign Out All</Text>
-          </Pressable>
-        </View>
+    <SafeAreaView style={styles.splash} testID="screen-splash">
+      <View style={styles.splashTrack} />
+      <View style={styles.splashContent}>
+        <Text style={styles.splashWordmark}>LFT-STRAVA</Text>
+        <Text style={styles.splashTagline}>Move. Track. Compete. Evolve.</Text>
+        <ActivityIndicator color={colors.brandPrimary} size="large" style={styles.spinner} />
+        <Text style={styles.splashStatus}>Restoring session...</Text>
       </View>
     </SafeAreaView>
   );
 }
 
+interface MainTabsScreenProps {
+  navigation: NativeStackNavigationProp<AppStackParamList, 'MainTabs'>;
+  initialTab?: MainTabKey;
+}
+
+function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps): React.JSX.Element {
+  const [activeTab, setActiveTab] = useState<MainTabKey>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navigation.canGoBack()) {
+        return false;
+      }
+      const fallback = resolveBackTab(activeTab);
+      if (fallback) {
+        setActiveTab(fallback);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab, navigation]);
+
+  function renderActiveTab(): React.JSX.Element {
+    switch (activeTab) {
+      case 'Explore':
+        return <ExploreScreen />;
+      case 'Activity':
+        return (
+          <ActivityOverviewScreen
+            onOpenHistory={() => navigation.navigate('ActivityHistory')}
+          />
+        );
+      case 'Challenges':
+        return <ChallengesScreen />;
+      case 'Profile':
+        return (
+          <ProfileScreen
+            onOpenActivityHistory={() => navigation.navigate('ActivityHistory')}
+            onOpenEditProfile={() => navigation.navigate('EditProfile')}
+            onOpenGoals={() => navigation.navigate('Goals')}
+            onOpenSettings={() => navigation.navigate('Settings')}
+          />
+        );
+      case 'Home':
+      default:
+        return (
+          <HomeScreen
+            onOpenActivity={() => setActiveTab('Activity')}
+            onOpenActivityHistory={() => navigation.navigate('ActivityHistory')}
+            onOpenChallenges={() => setActiveTab('Challenges')}
+            onOpenGoals={() => navigation.navigate('Goals')}
+            onOpenNotifications={() => navigation.navigate('Notifications')}
+            onOpenProfile={() => setActiveTab('Profile')}
+          />
+        );
+    }
+  }
+
+  return (
+    <View style={styles.tabShell}>
+      <View style={styles.tabBody}>{renderActiveTab()}</View>
+      <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
+    </View>
+  );
+}
+
 export function RootNavigator(): React.JSX.Element {
   const { status } = useAuth();
+  const branch = resolveRootBranch(status);
 
-  if (status === 'loading') {
-    return (
-      <SafeAreaView style={styles.loadingScreen}>
-        <ActivityIndicator color={colors.brandPrimary} size="large" />
-        <Text style={styles.loadingText}>Restoring session...</Text>
-      </SafeAreaView>
-    );
+  if (branch === 'splash') {
+    return <SplashLoadingScreen />;
   }
 
   return (
     <NavigationContainer>
-      {status === 'authenticated' ? (
+      {branch === 'app' ? (
         <AppStack.Navigator
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: colors.bgCanvas },
           }}
         >
-          <AppStack.Screen name="FoundationStatus" component={FoundationStatusScreen} />
+          <AppStack.Screen name="MainTabs">
+            {({ navigation, route }) => (
+              <MainTabsShell
+                initialTab={route.params?.initialTab}
+                navigation={navigation}
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="Settings">
+            {({ navigation }) => (
+              <SettingsScreen
+                onBack={() => navigation.goBack()}
+                onOpenEditProfile={() => navigation.navigate('EditProfile')}
+                onOpenPrivacy={() => navigation.navigate('Privacy')}
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="Goals">
+            {({ navigation }) => <GoalsScreen onBack={() => navigation.goBack()} />}
+          </AppStack.Screen>
+          <AppStack.Screen name="Notifications">
+            {({ navigation }) => <NotificationsScreen onBack={() => navigation.goBack()} />}
+          </AppStack.Screen>
+          <AppStack.Screen name="Privacy">
+            {({ navigation }) => <PrivacyScreen onBack={() => navigation.goBack()} />}
+          </AppStack.Screen>
+          <AppStack.Screen name="EditProfile">
+            {({ navigation }) => <EditProfileScreen onBack={() => navigation.goBack()} />}
+          </AppStack.Screen>
+          <AppStack.Screen name="ActivityHistory">
+            {({ navigation }) => (
+              <ActivityHistoryScreen
+                onBack={() => navigation.goBack()}
+                onOpenActivity={() =>
+                  navigation.navigate('MainTabs', { initialTab: 'Activity' })
+                }
+              />
+            )}
+          </AppStack.Screen>
         </AppStack.Navigator>
       ) : (
         <AuthStack.Navigator
@@ -142,9 +178,9 @@ export function RootNavigator(): React.JSX.Element {
             contentStyle: { backgroundColor: colors.bgCanvas },
           }}
         >
-          <AuthStack.Screen name="Login" component={LoginScreen} />
-          <AuthStack.Screen name="Register" component={RegisterScreen} />
-          <AuthStack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <AuthStack.Screen component={LoginScreen} name="Login" />
+          <AuthStack.Screen component={RegisterScreen} name="Register" />
+          <AuthStack.Screen component={ForgotPasswordScreen} name="ForgotPassword" />
         </AuthStack.Navigator>
       )}
     </NavigationContainer>
@@ -152,83 +188,50 @@ export function RootNavigator(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.bgCanvas,
-  },
-  loadingScreen: {
+  splash: {
     flex: 1,
     backgroundColor: colors.bgCanvas,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
   },
-  loadingText: {
-    color: colors.textSecondary,
-    fontSize: 14,
+  // Accent lane placed safely ABOVE the text so tagline never crosses #39E66B (fixes C-04 contrast defect)
+  splashTrack: {
+    position: 'absolute',
+    top: '20%',
+    left: -60,
+    right: -60,
+    height: 18,
+    backgroundColor: colors.brandPrimary,
+    borderRadius: radii.pill,
+    transform: [{ rotate: '-10deg' }],
+    opacity: 0.9,
   },
-  container: {
-    flex: 1,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
-    gap: spacing.md,
-  },
-  eyebrow: {
-    color: colors.brandPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
-  title: {
-    color: colors.textPrimary,
-    fontSize: 30,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    marginBottom: spacing.sm,
-  },
-  row: {
-    flexDirection: 'row',
+  splashContent: {
+    alignItems: 'center',
     gap: spacing.sm,
   },
-  card: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.card,
-    padding: spacing.lg,
-    gap: spacing.xs,
+  splashWordmark: {
+    ...typography.heroTagline,
+    color: colors.textPrimary,
+    letterSpacing: 1,
   },
-  halfCard: {
-    flex: 1,
-  },
-  label: {
+  splashTagline: {
+    ...typography.body,
     color: colors.textSecondary,
-    fontSize: 12,
   },
-  value: {
-    color: colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '600',
+  spinner: {
+    marginTop: spacing.lg,
   },
-  actionButton: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radii.button,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
+  splashStatus: {
+    ...typography.label,
+    color: colors.textSecondary,
   },
-  actionText: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
+  tabShell: {
+    flex: 1,
+    backgroundColor: colors.bgCanvas,
   },
-  actionTextDanger: {
-    color: colors.statusError,
-    fontSize: 14,
-    fontWeight: '600',
+  tabBody: {
+    flex: 1,
   },
 });
