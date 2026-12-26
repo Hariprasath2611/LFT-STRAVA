@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { validateApiEnv, type ApiEnvConfig } from './config/env';
+import { DatabaseModule } from './database/database.module';
 import { LoggerModule } from './logger/logger.module';
 import { ActivitiesModule } from './modules/activities/activities.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
@@ -37,6 +38,7 @@ import { WorkoutsModule } from './modules/workouts/workouts.module';
       ],
     }),
     LoggerModule,
+    DatabaseModule,
     // 15 architectural domain module boundaries
     HealthModule,
     AuthModule,

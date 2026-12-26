@@ -6,13 +6,14 @@ import { GlobalExceptionFilter } from '../src/common/filters/global-exception.fi
 import { validateApiEnv } from '../src/config/env';
 import { HealthController } from '../src/modules/health/health.controller';
 import { ReadinessService } from '../src/modules/health/readiness.service';
+import type { DatabaseService } from '../src/database/database.service';
 
 class StubReadinessService extends ReadinessService {
   constructor(
     private readonly pgResult: DependencyCheckResult,
     private readonly redisResult: DependencyCheckResult,
   ) {
-    super(new ConfigService());
+    super(new ConfigService(), {} as DatabaseService);
   }
 
   protected override async checkPostgres(): Promise<DependencyCheckResult> {
@@ -89,10 +90,18 @@ describe('API foundation — health, readiness, env & errors', () => {
   });
 
   it('validates environment variables and rejects invalid port', () => {
-    expect(validateApiEnv({}).API_PORT).toBe(3000);
-    expect(() => validateApiEnv({ API_PORT: 'not-a-port' })).toThrow(
-      /Invalid API environment configuration/,
-    );
+    const valid = validateApiEnv({
+      DATABASE_URL: 'postgresql://user:pass@localhost:5433/db',
+    });
+    expect(valid.API_PORT).toBe(3000);
+    expect(valid.DATABASE_POOL_MAX).toBe(10);
+    expect(() =>
+      validateApiEnv({
+        DATABASE_URL: 'postgresql://user:pass@localhost:5433/db',
+        API_PORT: 'not-a-port',
+      }),
+    ).toThrow(/Invalid API environment configuration/);
+    expect(() => validateApiEnv({})).toThrow(/DATABASE_URL/);
   });
 
   it('formats HttpException into the shared ApiErrorResponse envelope', () => {

@@ -2,14 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { DependencyCheckResult, ReadinessResponse } from '@lft-strava/shared';
 import Redis from 'ioredis';
-import { Client as PgClient } from 'pg';
 import type { ApiEnvConfig } from '../../config/env';
+import { DatabaseService } from '../../database/database.service';
 
 const PROBE_TIMEOUT_MS = 1500;
 
 @Injectable()
 export class ReadinessService {
-  constructor(private readonly config: ConfigService<ApiEnvConfig, true>) {}
+  constructor(
+    private readonly config: ConfigService<ApiEnvConfig, true>,
+    private readonly database: DatabaseService,
+  ) {}
 
   async checkReadiness(): Promise<{ httpStatus: number; body: ReadinessResponse }> {
     const [postgres, redis] = await Promise.all([this.checkPostgres(), this.checkRedis()]);
@@ -32,36 +35,20 @@ export class ReadinessService {
 
   protected async checkPostgres(): Promise<DependencyCheckResult> {
     const started = Date.now();
-    const client = new PgClient({
-      connectionString: this.config.get('DATABASE_URL', { infer: true }),
-      connectionTimeoutMillis: PROBE_TIMEOUT_MS,
-      statement_timeout: PROBE_TIMEOUT_MS,
-    });
+    const health = await this.database.checkHealth();
+    const latencyMs = Date.now() - started;
 
-    try {
-      await client.connect();
-      const res = await client.query<{ postgis_version: string | null }>(
-        `SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN PostGIS_Version() ELSE NULL END AS postgis_version`,
-      );
-      const latencyMs = Date.now() - started;
-      const postgisVersion = res.rows[0]?.postgis_version;
-      if (!postgisVersion) {
-        return {
-          status: 'degraded',
-          latencyMs,
-          message: 'PostgreSQL reachable, PostGIS extension not enabled.',
-        };
-      }
-      return { status: 'ok', latencyMs, message: `PostGIS ${postgisVersion}` };
-    } catch (error) {
-      return {
-        status: 'error',
-        latencyMs: Date.now() - started,
-        message: error instanceof Error ? error.message : 'PostgreSQL connection failed',
-      };
-    } finally {
-      await client.end().catch(() => undefined);
+    if (health.postgisVersion) {
+      return { status: 'ok', latencyMs, message: `PostGIS ${health.postgisVersion}` };
     }
+    if (health.message) {
+      return { status: 'error', latencyMs, message: health.message };
+    }
+    return {
+      status: 'degraded',
+      latencyMs,
+      message: 'PostgreSQL reachable, PostGIS extension not enabled.',
+    };
   }
 
   protected async checkRedis(): Promise<DependencyCheckResult> {
