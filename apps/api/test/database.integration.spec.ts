@@ -252,6 +252,24 @@ describe('Live PostgreSQL + PostGIS database integration tests', () => {
       const list = await activitiesRepo.findByUser(u1.id);
       expect(list.length).toBe(2);
 
+      // Verify idempotency lookup, optimistic concurrency conflict, and soft-delete tombstone
+      const byClient = await activitiesRepo.findByClientActivityId(u1.id, swim.client_activity_id);
+      expect(byClient?.id).toBe(swim.id);
+      const updated = await activitiesRepo.updateWithVersionCheck(u1.id, swim.id, 1, {
+        title: 'Updated Pool Session',
+      });
+      expect(updated.status).toBe('updated');
+      if (updated.status === 'updated') {
+        expect(updated.activity.version).toBe(2);
+      }
+      expect(
+        await activitiesRepo.updateWithVersionCheck(u1.id, swim.id, 1, { title: 'Stale' }),
+      ).toEqual({ status: 'conflict', currentVersion: 2 });
+      expect(await activitiesRepo.softDeleteWithTombstone(u1.id, swim.id, 1)).toBe('conflict');
+      expect(await activitiesRepo.softDeleteWithTombstone(u1.id, swim.id, 2)).toBe('deleted');
+      expect(await activitiesRepo.findByIdForUser(u1.id, swim.id)).toBeNull();
+      expect(await activitiesRepo.findByIdForUser(u1.id, swim.id, true)).not.toBeNull();
+
       // Goals, Social & Challenges
       await goalsRepo.createGoal({
         userId: u1.id,
