@@ -8,7 +8,11 @@
     "dev": "nest start --watch",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "test:integration": "jest --config jest.integration.cjs --runInBand",
+    "db:migrate": "node dist/database/cli.js up",
+    "db:rollback": "node dist/database/cli.js down",
+    "db:status": "node dist/database/cli.js status"
   },
   "dependencies": {
     "@lft-strava/shared": "workspace:*",
