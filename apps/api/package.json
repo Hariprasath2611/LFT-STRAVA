@@ -1,0 +1,41 @@
+{
+  "name": "@lft-strava/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LFT-STRAVA modular monolith REST API (NestJS foundation)",
+  "scripts": {
+    "build": "nest build",
+    "dev": "nest start --watch",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@lft-strava/shared": "workspace:*",
+    "@nestjs/common": "11.2.15",
+    "@nestjs/config": "4.0.4",
+    "@nestjs/core": "11.2.15",
+    "@nestjs/platform-express": "11.2.15",
+    "@nestjs/throttler": "6.8.0",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "helmet": "9.0.0",
+    "ioredis": "5.10.1",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@lft-strava/config": "workspace:*",
+    "@nestjs/cli": "11.0.21",
+    "@nestjs/testing": "11.2.15",
+    "@types/express": "5.0.6",
+    "@types/jest": "29.5.14",
+    "@types/node": "22.15.29",
+    "@types/pg": "8.18.0",
+    "jest": "29.7.0",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3"
+  }
+}
