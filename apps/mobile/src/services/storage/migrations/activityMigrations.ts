@@ -191,4 +191,86 @@ export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         WHERE activity_id IS NOT NULL;
     `,
   },
+  {
+    version: 4,
+    name: '004_indoor_workout_tables',
+    // No ON DELETE CASCADE from local_active_session so completed gym exercises/sets
+    // and swimming pool/laps persist permanently after completeActivity() clears active session.
+    upSql: `
+      CREATE TABLE IF NOT EXISTS local_gym_exercises (
+        id                  TEXT PRIMARY KEY NOT NULL,
+        session_uuid        TEXT NOT NULL,
+        activity_id         TEXT REFERENCES local_activities(id) ON DELETE CASCADE,
+        exercise_catalog_id TEXT NOT NULL,
+        exercise_name       TEXT NOT NULL CHECK (length(trim(exercise_name)) BETWEEN 1 AND 120),
+        category            TEXT NOT NULL,
+        exercise_order      INTEGER NOT NULL CHECK (exercise_order >= 1),
+        rest_seconds        INTEGER CHECK (rest_seconds IS NULL OR rest_seconds >= 0),
+        notes               TEXT,
+        created_at_utc      TEXT NOT NULL,
+        CONSTRAINT ux_local_gym_exercises_order UNIQUE (session_uuid, exercise_order)
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_local_gym_exercises_session
+        ON local_gym_exercises (session_uuid, exercise_order);
+
+      CREATE INDEX IF NOT EXISTS ix_local_gym_exercises_activity
+        ON local_gym_exercises (activity_id, exercise_order)
+        WHERE activity_id IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS local_gym_sets (
+        id              TEXT PRIMARY KEY NOT NULL,
+        exercise_row_id TEXT NOT NULL REFERENCES local_gym_exercises(id) ON DELETE CASCADE,
+        session_uuid    TEXT NOT NULL,
+        activity_id     TEXT REFERENCES local_activities(id) ON DELETE CASCADE,
+        set_order       INTEGER NOT NULL CHECK (set_order >= 1),
+        reps            INTEGER NOT NULL CHECK (reps >= 0),
+        weight_kg       REAL NOT NULL DEFAULT 0 CHECK (weight_kg >= 0),
+        weight_unit     TEXT NOT NULL DEFAULT 'kg' CHECK (weight_unit IN ('kg', 'lb')),
+        is_bodyweight   INTEGER NOT NULL DEFAULT 0 CHECK (is_bodyweight IN (0, 1)),
+        completed       INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+        notes           TEXT,
+        recorded_at_utc TEXT NOT NULL,
+        CONSTRAINT ux_local_gym_sets_order UNIQUE (exercise_row_id, set_order)
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_local_gym_sets_session
+        ON local_gym_sets (session_uuid, exercise_row_id, set_order);
+
+      CREATE INDEX IF NOT EXISTS ix_local_gym_sets_activity
+        ON local_gym_sets (activity_id, exercise_row_id, set_order)
+        WHERE activity_id IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS local_swim_sessions (
+        session_uuid       TEXT PRIMARY KEY NOT NULL,
+        activity_id        TEXT REFERENCES local_activities(id) ON DELETE CASCADE,
+        pool_length_value  REAL NOT NULL CHECK (pool_length_value > 0),
+        pool_length_unit   TEXT NOT NULL CHECK (pool_length_unit IN ('m', 'yd')),
+        pool_length_meters REAL NOT NULL CHECK (pool_length_meters > 0),
+        entry_mode         TEXT NOT NULL DEFAULT 'live_timer' CHECK (entry_mode IN ('live_timer', 'manual')),
+        updated_at_utc     TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_local_swim_sessions_activity
+        ON local_swim_sessions (activity_id)
+        WHERE activity_id IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS local_swim_laps (
+        id                   TEXT PRIMARY KEY NOT NULL,
+        session_uuid         TEXT NOT NULL,
+        activity_id          TEXT REFERENCES local_activities(id) ON DELETE CASCADE,
+        lap_number           INTEGER NOT NULL CHECK (lap_number >= 1),
+        lap_duration_seconds INTEGER NOT NULL DEFAULT 0 CHECK (lap_duration_seconds >= 0),
+        recorded_at_utc      TEXT NOT NULL,
+        CONSTRAINT ux_local_swim_laps_number UNIQUE (session_uuid, lap_number)
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_local_swim_laps_session
+        ON local_swim_laps (session_uuid, lap_number);
+
+      CREATE INDEX IF NOT EXISTS ix_local_swim_laps_activity
+        ON local_swim_laps (activity_id, lap_number)
+        WHERE activity_id IS NOT NULL;
+    `,
+  },
 ];
