@@ -7,6 +7,7 @@ export type RootNavigatorBranch = 'splash' | 'auth' | 'app';
 
 export const PROTECTED_ROUTES: readonly (keyof AppStackParamList)[] = [
   'MainTabs',
+  'LiveTracking',
   'Settings',
   'Goals',
   'Notifications',

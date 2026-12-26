@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ActivityDataProvider } from '../features/activity/ActivityDataContext';
 import { AuthProvider } from '../features/auth/AuthContext';
+import { GpsTrackingProvider } from '../features/gps/GpsTrackingContext';
 import { PreferencesProvider } from '../features/preferences/PreferencesContext';
 import { RootNavigator } from '../navigation/RootNavigator';
 
@@ -14,8 +15,10 @@ export default function App(): React.JSX.Element {
         <PreferencesProvider>
           <AuthProvider>
             <ActivityDataProvider>
-              <StatusBar style="light" />
-              <RootNavigator />
+              <GpsTrackingProvider>
+                <StatusBar style="light" />
+                <RootNavigator />
+              </GpsTrackingProvider>
             </ActivityDataProvider>
           </AuthProvider>
         </PreferencesProvider>

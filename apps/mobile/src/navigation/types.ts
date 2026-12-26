@@ -1,3 +1,4 @@
+import type { OutdoorGpsActivity } from '@lft-strava/shared';
 import type { MainTabKey } from '../components/BottomTabBar';
 
 export type AuthStackParamList = {
@@ -8,6 +9,7 @@ export type AuthStackParamList = {
 
 export type AppStackParamList = {
   MainTabs: { initialTab?: MainTabKey } | undefined;
+  LiveTracking: { sportType: OutdoorGpsActivity };
   Settings: undefined;
   Goals: undefined;
   Notifications: undefined;

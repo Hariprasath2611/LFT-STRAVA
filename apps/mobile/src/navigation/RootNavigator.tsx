@@ -16,6 +16,7 @@ import { RegisterScreen } from '../features/auth/screens/RegisterScreen';
 import { ChallengesScreen } from '../features/challenges/screens/ChallengesScreen';
 import { ExploreScreen } from '../features/explore/screens/ExploreScreen';
 import { GoalsScreen } from '../features/goals/screens/GoalsScreen';
+import { LiveTrackingScreen } from '../features/gps/screens/LiveTrackingScreen';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { NotificationsScreen } from '../features/notifications/screens/NotificationsScreen';
 import { EditProfileScreen } from '../features/profile/screens/EditProfileScreen';
@@ -78,6 +79,9 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
         return (
           <ActivityOverviewScreen
             onOpenHistory={() => navigation.navigate('ActivityHistory')}
+            onOpenLiveTracking={(sportType) =>
+              navigation.navigate('LiveTracking', { sportType })
+            }
           />
         );
       case 'Challenges':
@@ -136,6 +140,14 @@ export function RootNavigator(): React.JSX.Element {
               <MainTabsShell
                 initialTab={route.params?.initialTab}
                 navigation={navigation}
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="LiveTracking">
+            {({ navigation, route }) => (
+              <LiveTrackingScreen
+                onExit={() => navigation.goBack()}
+                sportType={route.params.sportType}
               />
             )}
           </AppStack.Screen>

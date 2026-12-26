@@ -4,6 +4,7 @@ import {
   ALL_ACTIVITIES,
   getTrackingEngineForActivity,
   type ActivityType,
+  type OutdoorGpsActivity,
 } from '@lft-strava/shared';
 import {
   Badge,
@@ -16,11 +17,13 @@ import {
   type IconName,
 } from '../../../components';
 import { colors, componentDimensions, spacing, typography } from '../../../theme/tokens';
+import { useGpsTracking } from '../../gps/GpsTrackingContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useActivityData } from '../ActivityDataContext';
 
 export interface ActivityOverviewScreenProps {
   onOpenHistory: () => void;
+  onOpenLiveTracking: (sportType: OutdoorGpsActivity) => void;
 }
 
 const SPORT_LABELS: Record<ActivityType, string> = {
@@ -42,19 +45,63 @@ const SPORT_ICONS: Record<ActivityType, IconName> = {
 };
 
 /**
- * Approved Choose Activity layout (UI-desing/Choose activity.png) — shell only.
- * Outdoor GPS and Indoor Manual recording engines are intentionally NOT wired in Milestone 04.
+ * Approved Choose Activity layout (UI-desing/Choose activity.png):
+ * - Outdoor GPS sports (running, walking, cycling, hiking) launch the reusable OutdoorGpsEngine.
+ * - Indoor manual sports (gym, swimming) remain deferred to Milestone 07+.
  */
 export function ActivityOverviewScreen({
   onOpenHistory,
+  onOpenLiveTracking,
 }: ActivityOverviewScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
-  const { activities, syncSummary, interruptedSession } = useActivityData();
+  const { activities, syncSummary, interruptedSession, refresh } = useActivityData();
+  const { startOutdoorRecording, restoreSession, discardRecording, isBusy } = useGpsTracking();
+
   const [selected, setSelected] = useState<ActivityType>('running');
   const [notice, setNotice] = useState<string | null>(null);
 
   const engine = getTrackingEngineForActivity(selected);
   const isOutdoor = engine === 'outdoor_gps';
+
+  async function handleStart(): Promise<void> {
+    setNotice(null);
+    if (!isOutdoor) {
+      setNotice(
+        `${SPORT_LABELS[selected]} manual recording engine is scheduled for Milestone 07.`,
+      );
+      return;
+    }
+
+    try {
+      const outdoorSport = selected as OutdoorGpsActivity;
+      await startOutdoorRecording(outdoorSport);
+      onOpenLiveTracking(outdoorSport);
+    } catch (err) {
+      setNotice(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start GPS tracking. Verify location permissions and GPS status.',
+      );
+    }
+  }
+
+  async function handleRecover(action: 'resume' | 'discard'): Promise<void> {
+    if (!interruptedSession || interruptedSession.engineType !== 'outdoor_gps') {
+      return;
+    }
+    const restored = await restoreSession(interruptedSession.sessionUuid);
+    if (!restored) {
+      setNotice('Unable to recover interrupted session.');
+      return;
+    }
+    if (action === 'discard') {
+      await discardRecording();
+      await refresh();
+      setNotice('Interrupted session discarded.');
+      return;
+    }
+    onOpenLiveTracking(interruptedSession.sportType as OutdoorGpsActivity);
+  }
 
   return (
     <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-activity">
@@ -72,12 +119,30 @@ export function ActivityOverviewScreen({
         title="What are we doing?"
       />
 
-      {interruptedSession ? (
-        <Card style={styles.noticeCard}>
-          <Badge label="Recovery detected" tone="warning" />
-          <Text style={styles.noticeText}>
-            Interrupted {interruptedSession.sportType} session ({interruptedSession.status}) found in local SQLite. Recovery UI connects with the tracking engine milestone.
+      {interruptedSession && interruptedSession.engineType === 'outdoor_gps' ? (
+        <Card style={styles.recoveryCard}>
+          <Badge label="Interrupted recording found" tone="warning" />
+          <Text style={styles.recoveryText}>
+            An unfinished {SPORT_LABELS[interruptedSession.sportType]} session ({interruptedSession.status}) was recovered from SQLite.
           </Text>
+          <View style={styles.recoveryActions}>
+            <Button
+              compact
+              disabled={isBusy}
+              label="Resume / Review"
+              onPress={() => void handleRecover('resume')}
+              style={styles.recoveryBtn}
+              variant="primary"
+            />
+            <Button
+              compact
+              disabled={isBusy}
+              label="Discard"
+              onPress={() => void handleRecover('discard')}
+              style={styles.recoveryBtn}
+              variant="destructive"
+            />
+          </View>
         </Card>
       ) : null}
 
@@ -115,8 +180,8 @@ export function ActivityOverviewScreen({
 
       {isOutdoor ? (
         <PermissionRequiredCard
-          description="Outdoor GPS activities will request precise & background location permission when the tracking engine is enabled in a future milestone."
-          title="Location permission (not requested yet)"
+          description="Starts local offline GPS recording using foreground location, plus background updates when granted in a custom Expo dev build."
+          title="Outdoor GPS ready"
         />
       ) : (
         <Card style={styles.indoorNote}>
@@ -135,11 +200,8 @@ export function ActivityOverviewScreen({
 
       <Button
         label={`Start ${SPORT_LABELS[selected].toLowerCase()}`}
-        onPress={() =>
-          setNotice(
-            `${SPORT_LABELS[selected]} recording is not enabled in Milestone 04 (application shell only).`,
-          )
-        }
+        loading={isBusy}
+        onPress={() => void handleStart()}
         variant="primary"
       />
     </ScreenContainer>
@@ -173,6 +235,22 @@ const styles = StyleSheet.create({
   },
   tileMetaSelected: {
     color: colors.textInverse,
+  },
+  recoveryCard: {
+    borderColor: colors.statusWarning,
+    backgroundColor: colors.statusWarningTint,
+    gap: spacing.sm,
+  },
+  recoveryText: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  recoveryActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  recoveryBtn: {
+    flex: 1,
   },
   indoorNote: {
     gap: spacing.sm,

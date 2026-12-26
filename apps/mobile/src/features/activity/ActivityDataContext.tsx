@@ -7,6 +7,7 @@ import type {
 } from '@lft-strava/shared';
 import { logger } from '../../services/logger';
 import { LocalActivityRepository } from '../../services/storage/localActivityRepository';
+import { LocalGpsPointRepository } from '../../services/storage/localGpsPointRepository';
 import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
 import { useAuth } from '../auth/AuthContext';
 
@@ -26,6 +27,10 @@ export interface ActivityDataContextValue {
   loadError: string | null;
   refresh: (filter?: ActivityHistoryFilter) => Promise<void>;
   listFiltered: (filter: ActivityHistoryFilter) => Promise<ActivityDomainRecord[]>;
+  getRepositories: () => Promise<{
+    activityRepo: LocalActivityRepository;
+    gpsPointRepo: LocalGpsPointRepository;
+  }>;
 }
 
 const ActivityDataContext = createContext<ActivityDataContextValue | null>(null);
@@ -38,6 +43,7 @@ export function ActivityDataProvider({
   const { user, status } = useAuth();
   const dbRef = useRef<SqliteExecutor | null>(null);
   const repoRef = useRef<LocalActivityRepository | null>(null);
+  const gpsRepoRef = useRef<LocalGpsPointRepository | null>(null);
 
   const [activities, setActivities] = useState<ActivityDomainRecord[]>([]);
   const [syncSummary, setSyncSummary] = useState<SyncQueueSummary>(EMPTY_SYNC_SUMMARY);
@@ -45,15 +51,20 @@ export function ActivityDataProvider({
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const ensureRepo = useCallback(async (): Promise<LocalActivityRepository> => {
-    if (repoRef.current) {
-      return repoRef.current;
+  const ensureRepositories = useCallback(async (): Promise<{
+    activityRepo: LocalActivityRepository;
+    gpsPointRepo: LocalGpsPointRepository;
+  }> => {
+    if (repoRef.current && gpsRepoRef.current) {
+      return { activityRepo: repoRef.current, gpsPointRepo: gpsRepoRef.current };
     }
     const db = await openLocalDatabase();
     dbRef.current = db;
-    const repo = new LocalActivityRepository(db);
-    repoRef.current = repo;
-    return repo;
+    const activityRepo = new LocalActivityRepository(db);
+    const gpsPointRepo = new LocalGpsPointRepository(db);
+    repoRef.current = activityRepo;
+    gpsRepoRef.current = gpsPointRepo;
+    return { activityRepo, gpsPointRepo };
   }, []);
 
   useEffect(() => {
@@ -61,6 +72,7 @@ export function ActivityDataProvider({
       const db = dbRef.current;
       dbRef.current = null;
       repoRef.current = null;
+      gpsRepoRef.current = null;
       void db?.closeAsync().catch(() => undefined);
     };
   }, []);
@@ -78,7 +90,7 @@ export function ActivityDataProvider({
       setIsLoading(true);
       setLoadError(null);
       try {
-        const repo = await ensureRepo();
+        const { activityRepo: repo } = await ensureRepositories();
         const recovery = await repo.recoverInterruptedState(user.id);
         const [rows, summary] = await Promise.all([
           repo.listActivities(user.id, filter),
@@ -96,7 +108,7 @@ export function ActivityDataProvider({
         setIsLoading(false);
       }
     },
-    [ensureRepo, status, user?.id],
+    [ensureRepositories, status, user?.id],
   );
 
   const listFiltered = useCallback(
@@ -104,10 +116,10 @@ export function ActivityDataProvider({
       if (status !== 'authenticated' || !user?.id) {
         return [];
       }
-      const repo = await ensureRepo();
+      const { activityRepo: repo } = await ensureRepositories();
       return repo.listActivities(user.id, filter);
     },
-    [ensureRepo, status, user?.id],
+    [ensureRepositories, status, user?.id],
   );
 
   useEffect(() => {
@@ -123,8 +135,9 @@ export function ActivityDataProvider({
       loadError,
       refresh,
       listFiltered,
+      getRepositories: ensureRepositories,
     }),
-    [activities, interruptedSession, isLoading, listFiltered, loadError, refresh, syncSummary],
+    [activities, ensureRepositories, interruptedSession, isLoading, listFiltered, loadError, refresh, syncSummary],
   );
 
   return <ActivityDataContext.Provider value={value}>{children}</ActivityDataContext.Provider>;
