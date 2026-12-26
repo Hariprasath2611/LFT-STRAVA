@@ -90,3 +90,10 @@
 ### ADR-013: Deferred Integrations (`v1.1` / `Phase 2+`)
 - **Status:** **Product Constraint (`CONF-11`, `CONF-12`, `CONF-16`)**
 - **Decision:** Stub interfaces only — do **not** implement `health-sync` (`Apple Health`/`Health Connect`), advanced leaderboards, `Performance score`, push gateway, BLE sensors, watch clouds, or AI coaching inside `v1.0`.
+
+### ADR-014: Password Hashing Implementation — `scrypt` Behind `PasswordHasher` Interface (`Milestone 03`)
+- **Status:** **Proposed (Implemented in Milestone 03 — Awaiting Owner Review)**
+- **Context:** `ADR-008` recommends `Argon2id` (preferred) or `bcrypt`. Native C++ password-hashing addons (`argon2`, `bcrypt`) add cross-platform native compilation failures on Windows developer machines and CI images without build tools.
+- **Decision:** Use Node.js built-in memory-hard **`crypto.scrypt`** (RFC 7914; `N=16384, r=8, p=1, keylen=64`, random 16-byte salt, `timingSafeEqual` verification) behind the pluggable `PasswordHasher` interface and `needsRehash()` check. Store self-describing encoded hashes (`scrypt$<N>$<r>$<p>$<salt>$<hash>`).
+- **Migration Path:** Swap `PASSWORD_HASHER` provider to an `Argon2id` implementation once production Linux container builds are finalized; `needsRehash()` will transparently upgrade hashes on user login with zero downtime.
+- **Consequences:** Zero extra dependencies or native build friction on Windows/macOS/Linux; strong memory-hard hashing with a clean upgrade path to `Argon2id`.
