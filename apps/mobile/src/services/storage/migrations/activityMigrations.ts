@@ -1,0 +1,146 @@
+import type { SqliteMigration } from '../sqlite';
+
+/**
+ * Versioned local SQLite migrations implementing planning/architecture/OFFLINE_SYNC_ARCHITECTURE.md.
+ * Never edit an already-shipped migration; append a new version instead.
+ */
+export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
+  {
+    version: 1,
+    name: '001_activity_offline_foundation',
+    upSql: `
+      CREATE TABLE IF NOT EXISTS local_activities (
+        id                 TEXT PRIMARY KEY NOT NULL,
+        user_id            TEXT NOT NULL,
+        client_activity_id TEXT NOT NULL,
+        sport_type         TEXT NOT NULL
+                           CHECK (sport_type IN ('running', 'walking', 'cycling', 'hiking', 'gym', 'swimming')),
+        engine_type        TEXT NOT NULL
+                           CHECK (engine_type IN ('outdoor_gps', 'indoor_manual')),
+        status             TEXT NOT NULL
+                           CHECK (status IN ('created', 'in_progress', 'paused', 'completed', 'discarded')),
+        title              TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 160),
+        notes              TEXT,
+        started_at_utc     TEXT NOT NULL,
+        ended_at_utc       TEXT,
+        local_date         TEXT NOT NULL,
+        local_timezone     TEXT NOT NULL DEFAULT 'UTC',
+        duration_seconds   INTEGER NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+        distance_meters    REAL NOT NULL DEFAULT 0 CHECK (distance_meters >= 0),
+        distance_unit      TEXT NOT NULL DEFAULT 'km' CHECK (distance_unit IN ('km', 'mi')),
+        metadata_json      TEXT NOT NULL DEFAULT '{}',
+        visibility         TEXT NOT NULL DEFAULT 'followers_only'
+                           CHECK (visibility IN ('only_me', 'followers_only', 'everyone')),
+        sync_status        TEXT NOT NULL DEFAULT 'local_only'
+                           CHECK (sync_status IN ('local_only', 'pending', 'uploading', 'synced', 'failed', 'conflict')),
+        version            INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+        server_id          TEXT,
+        server_version     INTEGER,
+        deleted_at_utc     TEXT,
+        created_at_utc     TEXT NOT NULL,
+        updated_at_utc     TEXT NOT NULL,
+        CONSTRAINT ux_local_activities_user_client_id UNIQUE (user_id, client_activity_id),
+        CONSTRAINT chk_local_activities_sport_engine CHECK (
+          (sport_type IN ('running', 'walking', 'cycling', 'hiking') AND engine_type = 'outdoor_gps')
+          OR
+          (sport_type IN ('gym', 'swimming') AND engine_type = 'indoor_manual')
+        )
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_local_activities_user_started
+        ON local_activities (user_id, started_at_utc DESC)
+        WHERE deleted_at_utc IS NULL;
+
+      CREATE INDEX IF NOT EXISTS ix_local_activities_user_sport_started
+        ON local_activities (user_id, sport_type, started_at_utc DESC)
+        WHERE deleted_at_utc IS NULL;
+
+      CREATE INDEX IF NOT EXISTS ix_local_activities_user_local_date
+        ON local_activities (user_id, local_date DESC)
+        WHERE deleted_at_utc IS NULL;
+
+      CREATE INDEX IF NOT EXISTS ix_local_activities_user_sync
+        ON local_activities (user_id, sync_status);
+
+      CREATE TABLE IF NOT EXISTS local_active_session (
+        session_uuid       TEXT PRIMARY KEY NOT NULL,
+        user_id            TEXT NOT NULL,
+        client_activity_id TEXT NOT NULL UNIQUE,
+        activity_id        TEXT REFERENCES local_activities(id) ON DELETE SET NULL,
+        sport_type         TEXT NOT NULL
+                           CHECK (sport_type IN ('running', 'walking', 'cycling', 'hiking', 'gym', 'swimming')),
+        engine_type        TEXT NOT NULL
+                           CHECK (engine_type IN ('outdoor_gps', 'indoor_manual')),
+        status             TEXT NOT NULL
+                           CHECK (status IN ('created', 'in_progress', 'paused')),
+        started_at_utc     TEXT NOT NULL,
+        local_timezone     TEXT NOT NULL DEFAULT 'UTC',
+        elapsed_seconds    INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_seconds >= 0),
+        paused_seconds     INTEGER NOT NULL DEFAULT 0 CHECK (paused_seconds >= 0),
+        last_heartbeat_utc TEXT NOT NULL,
+        draft_json         TEXT NOT NULL DEFAULT '{}',
+        CONSTRAINT chk_local_active_session_sport_engine CHECK (
+          (sport_type IN ('running', 'walking', 'cycling', 'hiking') AND engine_type = 'outdoor_gps')
+          OR
+          (sport_type IN ('gym', 'swimming') AND engine_type = 'indoor_manual')
+        )
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_local_active_session_user
+        ON local_active_session (user_id);
+
+      CREATE TABLE IF NOT EXISTS sync_queue (
+        op_uuid            TEXT PRIMARY KEY NOT NULL,
+        user_id            TEXT NOT NULL,
+        entity_type        TEXT NOT NULL CHECK (entity_type IN ('activity')),
+        entity_id          TEXT NOT NULL,
+        client_activity_id TEXT NOT NULL,
+        op_type            TEXT NOT NULL CHECK (op_type IN ('create', 'update', 'delete')),
+        payload_json       TEXT NOT NULL DEFAULT '{}',
+        state              TEXT NOT NULL DEFAULT 'pending'
+                           CHECK (state IN ('pending', 'uploading', 'synced', 'failed', 'conflict')),
+        attempt_count      INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+        next_retry_at_utc  TEXT,
+        last_error_code    TEXT,
+        last_error_message TEXT,
+        created_at_utc     TEXT NOT NULL,
+        updated_at_utc     TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_sync_queue_user_state_retry
+        ON sync_queue (user_id, state, next_retry_at_utc);
+
+      CREATE INDEX IF NOT EXISTS ix_sync_queue_entity
+        ON sync_queue (entity_type, entity_id);
+    `,
+  },
+  {
+    version: 2,
+    name: '002_activity_gps_indoor_staging',
+    upSql: `
+      CREATE TABLE IF NOT EXISTS local_gps_points (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_uuid     TEXT NOT NULL REFERENCES local_active_session(session_uuid) ON DELETE CASCADE,
+        segment_index    INTEGER NOT NULL DEFAULT 0 CHECK (segment_index >= 0),
+        seq_no           INTEGER NOT NULL CHECK (seq_no >= 0),
+        lat              REAL NOT NULL,
+        lng              REAL NOT NULL,
+        alt_m            REAL,
+        h_acc_m          REAL,
+        v_acc_m          REAL,
+        speed_ms         REAL,
+        recorded_at_utc  TEXT NOT NULL,
+        is_mocked        INTEGER NOT NULL DEFAULT 0 CHECK (is_mocked IN (0, 1)),
+        gap_after        INTEGER NOT NULL DEFAULT 0 CHECK (gap_after IN (0, 1)),
+        CONSTRAINT ux_local_gps_points_session_seq UNIQUE (session_uuid, segment_index, seq_no)
+      );
+
+      CREATE TABLE IF NOT EXISTS local_indoor_drafts (
+        session_uuid   TEXT PRIMARY KEY NOT NULL REFERENCES local_active_session(session_uuid) ON DELETE CASCADE,
+        sport_type     TEXT NOT NULL CHECK (sport_type IN ('gym', 'swimming')),
+        payload_json   TEXT NOT NULL DEFAULT '{}',
+        updated_at_utc TEXT NOT NULL
+      );
+    `,
+  },
+];
