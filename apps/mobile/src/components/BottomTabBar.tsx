@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   colors,
   componentDimensions,
-  iconSizes,
   navigationStates,
   radii,
   spacing,
@@ -63,7 +62,7 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps): Rea
                 ]}
                 testID={`tab-${item.key}`}
               >
-                <Icon color={navigationStates.pillTint} name={item.icon} size={iconSizes.md} />
+                <Icon color={navigationStates.pillTint} name={item.icon} size={18} />
                 <Text style={styles.pillLabel}>{item.label}</Text>
               </Pressable>
             );
@@ -119,24 +118,24 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   pillTab: {
-    flex: 1.25,
+    flex: 1.12,
     height: componentDimensions.recordPillHeight,
     borderRadius: radii.pill,
     backgroundColor: colors.brandPrimary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
     paddingHorizontal: spacing.sm,
   },
   pillTabActive: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: colors.textPrimary,
   },
   pillLabel: {
     ...typography.navLabel,
     color: colors.textInverse,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   label: {
     ...typography.navLabel,
