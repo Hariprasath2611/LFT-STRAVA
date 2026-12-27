@@ -6,10 +6,13 @@ import type {
   SyncQueueSummary,
 } from '@lft-strava/shared';
 import { logger } from '../../services/logger';
+import { LocalActivityDetailRepository } from '../../services/storage/localActivityDetailRepository';
 import { LocalActivityRepository } from '../../services/storage/localActivityRepository';
 import { LocalGpsPointRepository } from '../../services/storage/localGpsPointRepository';
 import { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
+import type { ActivityDetailViewModel } from './activityDetailsDomain';
+import type { PersonalRecordCandidate } from './performanceFoundation';
 import { useAuth } from '../auth/AuthContext';
 
 const EMPTY_SYNC_SUMMARY: SyncQueueSummary = {
@@ -28,6 +31,8 @@ export interface ActivityDataContextValue {
   loadError: string | null;
   refresh: (filter?: ActivityHistoryFilter) => Promise<void>;
   listFiltered: (filter: ActivityHistoryFilter) => Promise<ActivityDomainRecord[]>;
+  loadActivityDetail: (activityId: string) => Promise<ActivityDetailViewModel | null>;
+  loadPersonalRecordCandidates: () => Promise<PersonalRecordCandidate[]>;
   getRepositories: () => Promise<{
     activityRepo: LocalActivityRepository;
     gpsPointRepo: LocalGpsPointRepository;
@@ -133,6 +138,27 @@ export function ActivityDataProvider({
     [ensureRepositories, status, user?.id],
   );
 
+  const loadActivityDetail = useCallback(
+    async (activityId: string): Promise<ActivityDetailViewModel | null> => {
+      if (status !== 'authenticated' || !user?.id) {
+        return null;
+      }
+      const { activityRepo, gpsPointRepo, indoorRepo } = await ensureRepositories();
+      const loader = new LocalActivityDetailRepository(activityRepo, gpsPointRepo, indoorRepo);
+      return loader.loadActivityDetail(user.id, activityId);
+    },
+    [ensureRepositories, status, user?.id],
+  );
+
+  const loadPersonalRecordCandidates = useCallback(async (): Promise<PersonalRecordCandidate[]> => {
+    if (status !== 'authenticated' || !user?.id) {
+      return [];
+    }
+    const { activityRepo, gpsPointRepo, indoorRepo } = await ensureRepositories();
+    const loader = new LocalActivityDetailRepository(activityRepo, gpsPointRepo, indoorRepo);
+    return loader.loadPersonalRecordCandidates(user.id);
+  }, [ensureRepositories, status, user?.id]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -146,9 +172,22 @@ export function ActivityDataProvider({
       loadError,
       refresh,
       listFiltered,
+      loadActivityDetail,
+      loadPersonalRecordCandidates,
       getRepositories: ensureRepositories,
     }),
-    [activities, ensureRepositories, interruptedSession, isLoading, listFiltered, loadError, refresh, syncSummary],
+    [
+      activities,
+      ensureRepositories,
+      interruptedSession,
+      isLoading,
+      listFiltered,
+      loadActivityDetail,
+      loadError,
+      loadPersonalRecordCandidates,
+      refresh,
+      syncSummary,
+    ],
   );
 
   return <ActivityDataContext.Provider value={value}>{children}</ActivityDataContext.Provider>;
