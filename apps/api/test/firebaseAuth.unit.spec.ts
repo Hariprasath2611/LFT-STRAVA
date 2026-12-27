@@ -21,6 +21,7 @@ import type {
 import type { FirebaseIdentityService } from '../src/modules/auth/services/firebase-identity.service';
 import type { AuthRepository } from '../src/modules/auth/repositories/auth.repository';
 import { validateApiEnv } from '../src/config/env';
+import { AppLoggerService } from '../src/logger/app-logger.service';
 
 function makeExecutionContext(
   headers: Record<string, string | undefined>,
@@ -162,5 +163,37 @@ describe('Firebase Auth backend guard & retired endpoint unit tests', () => {
 
     // Keep unused import sanity check
     expect(ConfigService).toBeDefined();
+  });
+
+  it('redacts tokens, passwords, authorization headers, and private keys in structured logs', () => {
+    const spy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const logger = new AppLoggerService();
+      logger.info(
+        'Sensitive test log',
+        {
+          idToken: 'secret-id-token',
+          accessToken: 'secret-access-token',
+          refreshToken: 'secret-refresh-token',
+          authorization: 'Bearer secret',
+          password: 'SuperSecretPassword1',
+          privateKey: '-----BEGIN PRIVATE KEY-----',
+          safeField: 'visible',
+        },
+        'SecurityTest',
+      );
+      expect(spy).toHaveBeenCalledTimes(1);
+      const emitted = String(spy.mock.calls[0]?.[0] ?? '');
+      expect(emitted).not.toContain('secret-id-token');
+      expect(emitted).not.toContain('secret-access-token');
+      expect(emitted).not.toContain('secret-refresh-token');
+      expect(emitted).not.toContain('Bearer secret');
+      expect(emitted).not.toContain('SuperSecretPassword1');
+      expect(emitted).not.toContain('BEGIN PRIVATE KEY');
+      expect(emitted).toContain('[REDACTED]');
+      expect(emitted).toContain('visible');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

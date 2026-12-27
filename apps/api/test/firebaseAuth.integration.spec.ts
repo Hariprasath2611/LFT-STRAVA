@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { ApiEnvConfig } from '../src/config/env';
 import { DatabaseService } from '../src/database/database.service';
 import { runMigrationsUp } from '../src/database/migrator';
+import { ActivitiesRepository } from '../src/database/repositories/activities.repository';
 import { AppLoggerService } from '../src/logger/app-logger.service';
 import { AuthRepository } from '../src/modules/auth/repositories/auth.repository';
 import { FirebaseIdentityService } from '../src/modules/auth/services/firebase-identity.service';
@@ -32,6 +33,7 @@ describe('Live PostgreSQL Firebase UID identity mapping integration tests', () =
 
   let db: DatabaseService;
   let authRepo: AuthRepository;
+  let activitiesRepo: ActivitiesRepository;
   let identityService: FirebaseIdentityService;
 
   beforeAll(async () => {
@@ -74,6 +76,7 @@ describe('Live PostgreSQL Firebase UID identity mapping integration tests', () =
     db = new DatabaseService(config, new AppLoggerService());
     await runMigrationsUp(db.getPool(), migrationsDir);
     authRepo = new AuthRepository(db);
+    activitiesRepo = new ActivitiesRepository(db);
     identityService = new FirebaseIdentityService(db, authRepo);
   });
 
@@ -159,5 +162,57 @@ describe('Live PostgreSQL Firebase UID identity mapping integration tests', () =
         issuer: 'https://securetoken.google.com/demo-lft-strava',
       }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('resolves repeated auth to the same internal user, preserves activity ownership, and blocks cross-user reads', async () => {
+    const uidA = `fb-owner-a-${randomUUID()}`;
+    const emailA = `fb-owner-a-${randomUUID()}@lft.test`;
+    const tokenA = {
+      uid: uidA,
+      email: emailA,
+      emailVerified: true,
+      displayName: 'Owner A',
+      signInProvider: 'password',
+      audience: 'demo-lft-strava',
+      issuer: 'https://securetoken.google.com/demo-lft-strava',
+    };
+
+    const first = await identityService.resolveOrProvisionUser(tokenA);
+    createdUserIds.push(first.user.id);
+    expect(first.isNewUser).toBe(true);
+
+    const activity = await activitiesRepo.createActivity({
+      userId: first.user.id,
+      clientActivityId: randomUUID(),
+      sportType: 'running',
+      engineType: 'outdoor_gps',
+      title: 'Private Morning Run',
+      startedAtUtc: '2026-12-27T05:00:00.000Z',
+      endedAtUtc: '2026-12-27T05:30:00.000Z',
+      elapsedSeconds: 1800,
+      movingSeconds: 1750,
+      distanceMeters: 5000,
+      visibility: 'only_me',
+    });
+
+    // Repeated authentication maps to the exact same internal UUID & preserves activity ownership
+    const second = await identityService.resolveOrProvisionUser(tokenA);
+    expect(second.isNewUser).toBe(false);
+    expect(second.user.id).toBe(first.user.id);
+    expect(await activitiesRepo.findByIdForUser(second.user.id, activity.id)).not.toBeNull();
+
+    // Another authenticated Firebase user CANNOT access Owner A's activity
+    const userB = await identityService.resolveOrProvisionUser({
+      uid: `fb-owner-b-${randomUUID()}`,
+      email: `fb-owner-b-${randomUUID()}@lft.test`,
+      emailVerified: true,
+      displayName: 'Owner B',
+      signInProvider: 'password',
+      audience: 'demo-lft-strava',
+      issuer: 'https://securetoken.google.com/demo-lft-strava',
+    });
+    createdUserIds.push(userB.user.id);
+
+    expect(await activitiesRepo.findByIdForUser(userB.user.id, activity.id)).toBeNull();
   });
 });

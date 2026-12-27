@@ -167,8 +167,14 @@ export class FirebaseAdminService implements FirebaseTokenVerifier {
 
     try {
       const decoded = await auth.verifyIdToken(idToken, this.checkRevoked);
-      if (this.projectId && decoded.aud !== this.projectId) {
-        throw new UnauthorizedException('Token project audience mismatch.');
+      if (this.projectId) {
+        if (decoded.aud !== this.projectId) {
+          throw new UnauthorizedException('Token project audience mismatch.');
+        }
+        const expectedIssuer = `https://securetoken.google.com/${this.projectId}`;
+        if (decoded.iss !== expectedIssuer) {
+          throw new UnauthorizedException('Token issuer mismatch.');
+        }
       }
 
       return {
