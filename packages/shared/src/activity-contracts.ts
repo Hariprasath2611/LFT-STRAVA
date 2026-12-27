@@ -278,6 +278,7 @@ export interface SyncQueueRecord {
 export interface SyncQueueSummary {
   pending: number;
   uploading: number;
+  retryWait?: number;
   failed: number;
   conflict: number;
   totalUnsynced: number;
