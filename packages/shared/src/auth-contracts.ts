@@ -8,6 +8,7 @@ export type AccountStatus = 'active' | 'pending_deletion' | 'suspended';
 
 export interface AuthUserSummary {
   id: string;
+  firebaseUid?: string | null;
   email: string;
   emailVerified: boolean;
   role: Exclude<IamRole, 'guest'>;
@@ -15,6 +16,23 @@ export interface AuthUserSummary {
   displayName: string;
   username: string;
   experienceLevel: ExperienceLevel;
+}
+
+export interface AuthProviderStatusResponse {
+  provider: 'firebase';
+  firebaseConfigured: boolean;
+  emailPasswordEnabled: boolean;
+  googleConfigured: boolean;
+  appleConfigured: boolean;
+}
+
+export interface FirebaseProfileSyncRequest {
+  displayName?: string;
+}
+
+export interface FirebaseAccountLinkResponse {
+  user: AuthUserSummary;
+  isNewUser: boolean;
 }
 
 export interface AuthTokenPair {
