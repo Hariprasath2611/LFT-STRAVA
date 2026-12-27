@@ -11,18 +11,22 @@ import { useAppPreferences } from '../../preferences/PreferencesContext';
 
 type ChallengeSegment = 'active' | 'discover';
 
+export interface ChallengesScreenProps {
+  onOpenGoals?: () => void;
+}
+
 /**
- * Approved Challenges layout (UI-desing/Challenges.png) — shell only (CONF-12).
+ * Challenges screen with honest empty states and real next actions.
  * Zero fabricated standings, participants, or challenge progress.
  */
-export function ChallengesScreen(): React.JSX.Element {
+export function ChallengesScreen({ onOpenGoals }: ChallengesScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
   const [segment, setSegment] = useState<ChallengeSegment>('active');
 
   return (
     <ScreenContainer motif="radar" reduceMotion={reduceMotion} scroll testID="screen-challenges">
       <ScreenHeader
-        subtitle="Stay consistent with weekly and monthly targets."
+        subtitle="Weekly and monthly community targets."
         title="Challenges"
       />
 
@@ -43,15 +47,25 @@ export function ChallengesScreen(): React.JSX.Element {
         />
       </View>
 
-      <EmptyState
-        description={
-          segment === 'active'
-            ? "You haven't joined any challenges yet."
-            : 'Community challenges will be listed here soon.'
-        }
-        icon="challenges"
-        title={segment === 'active' ? 'No active challenges' : 'Coming soon'}
-      />
+      <View style={styles.emptyWrap}>
+        {segment === 'active' ? (
+          <EmptyState
+            actionLabel="Browse Discover"
+            description="You haven't joined any challenges yet."
+            icon="challenges"
+            onAction={() => setSegment('discover')}
+            title="No active challenges"
+          />
+        ) : (
+          <EmptyState
+            actionLabel={onOpenGoals ? 'View goals' : undefined}
+            description="No community challenges are available right now."
+            icon="challenges"
+            onAction={onOpenGoals}
+            title="No challenges yet"
+          />
+        )}
+      </View>
     </ScreenContainer>
   );
 }
@@ -63,5 +77,8 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
+  },
+  emptyWrap: {
+    paddingTop: spacing.sm,
   },
 });

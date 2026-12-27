@@ -191,59 +191,63 @@ export function ActivityOverviewScreen({
       ) : null}
 
       <View style={styles.grid}>
-        {ALL_ACTIVITIES.map((sport) => {
-          const isSelected = sport === selected;
-          const sportEngine = getTrackingEngineForActivity(sport);
-          const engineTag = sportEngine === 'outdoor_gps' ? 'GPS' : 'Indoor';
-          return (
-            <Pressable
-              accessibilityLabel={`${SPORT_LABELS[sport]}, ${sportEngine === 'outdoor_gps' ? 'Outdoor GPS' : 'Indoor Manual'}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              key={sport}
-              onPress={() => {
-                setSelected(sport);
-                setNotice(null);
-              }}
-              style={({ pressed }) => [
-                styles.tile,
-                isSelected ? styles.tileSelected : styles.tileUnselected,
-                pressed && styles.tilePressed,
-              ]}
-            >
-              <View
-                style={[
-                  styles.iconCircle,
-                  isSelected ? styles.iconCircleSelected : styles.iconCircleUnselected,
-                ]}
-              >
-                <Icon
-                  color={colors.brandPrimary}
-                  name={SPORT_ICONS[sport]}
-                  size={iconSizes.xl}
-                />
-              </View>
-              <Text style={[styles.tileTitle, isSelected && styles.tileTitleSelected]}>
-                {SPORT_LABELS[sport]}
-              </Text>
-              <View
-                style={[
-                  styles.modeChip,
-                  isSelected ? styles.modeChipSelected : styles.modeChipUnselected,
-                ]}
-              >
-                <Icon
-                  color={isSelected ? colors.textInverse : colors.textSecondary}
-                  name={sportEngine === 'outdoor_gps' ? 'gps' : 'check'}
-                  size={iconSizes.xs}
-                />
-                <Text style={[styles.tileMeta, isSelected && styles.tileMetaSelected]}>
-                  {engineTag}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
+        {[0, 2, 4].map((rowStart) => (
+          <View key={rowStart} style={styles.gridRow}>
+            {ALL_ACTIVITIES.slice(rowStart, rowStart + 2).map((sport) => {
+              const isSelected = sport === selected;
+              const sportEngine = getTrackingEngineForActivity(sport);
+              const engineTag = sportEngine === 'outdoor_gps' ? 'GPS' : 'Indoor';
+              return (
+                <Pressable
+                  accessibilityLabel={`${SPORT_LABELS[sport]}, ${sportEngine === 'outdoor_gps' ? 'Outdoor GPS' : 'Indoor Manual'}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  key={sport}
+                  onPress={() => {
+                    setSelected(sport);
+                    setNotice(null);
+                  }}
+                  style={({ pressed }) => [
+                    styles.tile,
+                    isSelected ? styles.tileSelected : styles.tileUnselected,
+                    pressed && styles.tilePressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.iconCircle,
+                      isSelected ? styles.iconCircleSelected : styles.iconCircleUnselected,
+                    ]}
+                  >
+                    <Icon
+                      color={colors.brandPrimary}
+                      name={SPORT_ICONS[sport]}
+                      size={iconSizes.lg}
+                    />
+                  </View>
+                  <Text style={[styles.tileTitle, isSelected && styles.tileTitleSelected]}>
+                    {SPORT_LABELS[sport]}
+                  </Text>
+                  <View
+                    style={[
+                      styles.modeChip,
+                      isSelected ? styles.modeChipSelected : styles.modeChipUnselected,
+                    ]}
+                  >
+                    <Icon
+                      color={isSelected ? colors.textInverse : colors.textSecondary}
+                      name={sportEngine === 'outdoor_gps' ? 'gps' : 'check'}
+                      size={12}
+                    />
+                    <Text style={[styles.tileMeta, isSelected && styles.tileMetaSelected]}>
+                      {engineTag}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
       </View>
 
       <View style={styles.modeBanner}>
@@ -277,15 +281,17 @@ export function ActivityOverviewScreen({
 
 const styles = StyleSheet.create({
   grid: {
+    gap: componentDimensions.gridGutter + 2,
+  },
+  gridRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: componentDimensions.gridGutter + 2,
   },
   tile: {
-    width: '48.2%',
-    minHeight: 128,
+    flex: 1,
+    minHeight: 118,
     borderRadius: radii.card,
-    paddingVertical: spacing.lg,
+    paddingVertical: spacing.md + 2,
     paddingHorizontal: spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -304,8 +310,8 @@ const styles = StyleSheet.create({
     opacity: 0.88,
   },
   iconCircle: {
-    width: componentDimensions.iconBadgeLg,
-    height: componentDimensions.iconBadgeLg,
+    width: componentDimensions.iconBadgeMd + 2,
+    height: componentDimensions.iconBadgeMd + 2,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',

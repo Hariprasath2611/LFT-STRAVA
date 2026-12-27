@@ -94,7 +94,7 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
           />
         );
       case 'Challenges':
-        return <ChallengesScreen />;
+        return <ChallengesScreen onOpenGoals={() => navigation.navigate('Goals')} />;
       case 'Profile':
         return (
           <ProfileScreen

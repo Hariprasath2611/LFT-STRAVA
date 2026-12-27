@@ -116,7 +116,12 @@ export function HomeScreen({
       testID="screen-home"
     >
       <View style={styles.header}>
-        <Text numberOfLines={1} style={styles.greeting}>
+        <Text
+          adjustsFontSizeToFit
+          minimumFontScale={0.82}
+          numberOfLines={1}
+          style={styles.greeting}
+        >
           {getGreeting()}, {firstName}
         </Text>
         <View style={styles.headerActions}>
@@ -128,9 +133,9 @@ export function HomeScreen({
             style={styles.iconButton}
             testID="home-notifications-btn"
           >
-            <Icon color={colors.textPrimary} name="bell" size={iconSizes.md} />
+            <Icon color={colors.textPrimary} name="bell" size={19} />
           </Pressable>
-          <Avatar name={user?.displayName ?? 'Athlete'} onPress={onOpenProfile} size="md" />
+          <Avatar name={user?.displayName ?? 'Athlete'} onPress={onOpenProfile} size="sm" />
         </View>
       </View>
 
@@ -232,18 +237,20 @@ const styles = StyleSheet.create({
     minHeight: componentDimensions.headerHeight,
   },
   greeting: {
-    ...typography.screenTitle,
+    ...typography.greeting,
     color: colors.textPrimary,
     flex: 1,
+    flexShrink: 1,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flexShrink: 0,
   },
   iconButton: {
-    width: componentDimensions.avatarMd,
-    height: componentDimensions.avatarMd,
+    width: componentDimensions.avatarSm + 4,
+    height: componentDimensions.avatarSm + 4,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
@@ -340,7 +347,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md + 2,
+    paddingVertical: spacing.md + 3,
     gap: spacing.md,
   },
   navRowPressed: {
