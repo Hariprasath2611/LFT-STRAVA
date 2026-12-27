@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   ALL_ACTIVITIES,
   getTrackingEngineForActivity,
@@ -11,12 +11,18 @@ import {
   Button,
   Card,
   Icon,
-  PermissionRequiredCard,
   ScreenContainer,
   ScreenHeader,
   type IconName,
 } from '../../../components';
-import { colors, componentDimensions, spacing, typography } from '../../../theme/tokens';
+import {
+  colors,
+  componentDimensions,
+  iconSizes,
+  radii,
+  spacing,
+  typography,
+} from '../../../theme/tokens';
 import { useGpsTracking } from '../../gps/GpsTrackingContext';
 import { useIndoorActivity } from '../../indoor/IndoorActivityContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
@@ -50,9 +56,8 @@ const SPORT_ICONS: Record<ActivityType, IconName> = {
 };
 
 /**
- * Approved Choose Activity layout (UI-desing/Choose activity.png):
- * - Outdoor GPS sports (running, walking, cycling, hiking) launch the reusable OutdoorGpsEngine.
- * - Indoor manual sports (gym, swimming) remain deferred to Milestone 07+.
+ * Activity Selection screen covering all 6 sports (4 Outdoor GPS + 2 Indoor Manual).
+ * Preserves existing selection, recovery, and launch behavior untouched.
  */
 export function ActivityOverviewScreen({
   onOpenHistory,
@@ -92,7 +97,7 @@ export function ActivityOverviewScreen({
       setNotice(
         err instanceof Error
           ? err.message
-          : 'Unable to start GPS tracking. Verify location permissions and GPS status.',
+          : 'Unable to start GPS tracking. Check location permissions and try again.',
       );
     }
   }
@@ -104,13 +109,13 @@ export function ActivityOverviewScreen({
     if (interruptedSession.engineType === 'indoor_manual') {
       const restored = await indoor.restoreSession(interruptedSession.sessionUuid);
       if (!restored) {
-        setNotice('Unable to recover interrupted indoor session.');
+        setNotice('Could not restore the previous session.');
         return;
       }
       if (action === 'discard') {
         await indoor.discardRecording();
         await refresh();
-        setNotice('Interrupted indoor session discarded.');
+        setNotice('Session discarded.');
         return;
       }
       if (interruptedSession.sportType === 'gym') {
@@ -123,45 +128,51 @@ export function ActivityOverviewScreen({
 
     const restored = await restoreSession(interruptedSession.sessionUuid);
     if (!restored) {
-      setNotice('Unable to recover interrupted session.');
+      setNotice('Could not restore the previous session.');
       return;
     }
     if (action === 'discard') {
       await discardRecording();
       await refresh();
-      setNotice('Interrupted session discarded.');
+      setNotice('Session discarded.');
       return;
     }
     onOpenLiveTracking(interruptedSession.sportType as OutdoorGpsActivity);
   }
 
+  const historySubtitle =
+    activities.length > 0
+      ? `${activities.length} saved${syncSummary.totalUnsynced > 0 ? ` · ${syncSummary.totalUnsynced} pending` : ''}`
+      : 'Pick a sport to begin';
+
   return (
     <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-activity">
       <ScreenHeader
-        eyebrow="LFT-STRAVA"
         rightSlot={
           <Button
             compact
             label="History"
+            leadingIcon="history"
             onPress={onOpenHistory}
             variant="secondaryDark"
           />
         }
-        subtitle={`Hybrid MVP sports · ${activities.length} saved locally · ${syncSummary.totalUnsynced} pending sync`}
-        title="What are we doing?"
+        subtitle={historySubtitle}
+        title="Start workout"
       />
 
       {interruptedSession ? (
         <Card style={styles.recoveryCard}>
-          <Badge label="Interrupted recording found" tone="warning" />
+          <Badge label="Unfinished workout" tone="warning" />
           <Text style={styles.recoveryText}>
-            An unfinished {SPORT_LABELS[interruptedSession.sportType]} session ({interruptedSession.status}) was recovered from SQLite.
+            You have an unfinished {SPORT_LABELS[interruptedSession.sportType]} session.
           </Text>
           <View style={styles.recoveryActions}>
             <Button
               compact
               disabled={isBusy || indoor.isBusy}
-              label="Resume / Review"
+              label="Resume"
+              leadingIcon="play"
               onPress={() => void handleRecover('resume')}
               style={styles.recoveryBtn}
               variant="primary"
@@ -170,6 +181,7 @@ export function ActivityOverviewScreen({
               compact
               disabled={isBusy || indoor.isBusy}
               label="Discard"
+              leadingIcon="trash"
               onPress={() => void handleRecover('discard')}
               style={styles.recoveryBtn}
               variant="destructive"
@@ -182,47 +194,68 @@ export function ActivityOverviewScreen({
         {ALL_ACTIVITIES.map((sport) => {
           const isSelected = sport === selected;
           const sportEngine = getTrackingEngineForActivity(sport);
-          const engineLabel = sportEngine === 'outdoor_gps' ? 'Outdoor GPS' : 'Indoor Manual';
+          const engineTag = sportEngine === 'outdoor_gps' ? 'GPS' : 'Indoor';
           return (
-            <Card
-              accessibilityLabel={`${SPORT_LABELS[sport]}, ${engineLabel}`}
+            <Pressable
+              accessibilityLabel={`${SPORT_LABELS[sport]}, ${sportEngine === 'outdoor_gps' ? 'Outdoor GPS' : 'Indoor Manual'}`}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
               key={sport}
               onPress={() => {
                 setSelected(sport);
                 setNotice(null);
               }}
-              style={styles.tile}
-              variant={isSelected ? 'selected' : 'standard'}
+              style={({ pressed }) => [
+                styles.tile,
+                isSelected ? styles.tileSelected : styles.tileUnselected,
+                pressed && styles.tilePressed,
+              ]}
             >
-              <Icon
-                color={isSelected ? colors.textInverse : colors.brandPrimary}
-                name={SPORT_ICONS[sport]}
-                size={24}
-              />
+              <View
+                style={[
+                  styles.iconCircle,
+                  isSelected ? styles.iconCircleSelected : styles.iconCircleUnselected,
+                ]}
+              >
+                <Icon
+                  color={colors.brandPrimary}
+                  name={SPORT_ICONS[sport]}
+                  size={iconSizes.xl}
+                />
+              </View>
               <Text style={[styles.tileTitle, isSelected && styles.tileTitleSelected]}>
                 {SPORT_LABELS[sport]}
               </Text>
-              <Text style={[styles.tileMeta, isSelected && styles.tileMetaSelected]}>
-                {engineLabel}
-              </Text>
-            </Card>
+              <View
+                style={[
+                  styles.modeChip,
+                  isSelected ? styles.modeChipSelected : styles.modeChipUnselected,
+                ]}
+              >
+                <Icon
+                  color={isSelected ? colors.textInverse : colors.textSecondary}
+                  name={sportEngine === 'outdoor_gps' ? 'gps' : 'check'}
+                  size={iconSizes.xs}
+                />
+                <Text style={[styles.tileMeta, isSelected && styles.tileMetaSelected]}>
+                  {engineTag}
+                </Text>
+              </View>
+            </Pressable>
           );
         })}
       </View>
 
-      {isOutdoor ? (
-        <PermissionRequiredCard
-          description="Starts local offline GPS recording using foreground location, plus background updates when granted in a custom Expo dev build."
-          title="Outdoor GPS ready"
+      <View style={styles.modeBanner}>
+        <Icon
+          color={isOutdoor ? colors.brandPrimary : colors.textSecondary}
+          name={isOutdoor ? 'gps' : 'wifiOff'}
+          size={iconSizes.sm}
         />
-      ) : (
-        <Card style={styles.indoorNote}>
-          <Badge label="Zero GPS required" tone="brand" />
-          <Text style={styles.indoorText}>
-            {SPORT_LABELS[selected]} uses the indoor manual logging engine — completely offline with no location prompt.
-          </Text>
-        </Card>
-      )}
+        <Text style={styles.modeBannerText}>
+          {isOutdoor ? 'Outdoor GPS · Records offline' : 'Manual log · No GPS needed'}
+        </Text>
+      </View>
 
       {notice ? (
         <Card style={styles.noticeCard}>
@@ -231,9 +264,11 @@ export function ActivityOverviewScreen({
       ) : null}
 
       <Button
-        label={`Start ${SPORT_LABELS[selected].toLowerCase()}`}
+        label={`Start ${SPORT_LABELS[selected]}`}
+        leadingIcon={SPORT_ICONS[selected]}
         loading={isBusy}
         onPress={() => void handleStart()}
+        style={styles.startButton}
         variant="primary"
       />
     </ScreenContainer>
@@ -244,14 +279,42 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: componentDimensions.gridGutter,
+    gap: componentDimensions.gridGutter + 2,
   },
   tile: {
-    width: '48.5%',
-    minHeight: 112,
+    width: '48.2%',
+    minHeight: 128,
+    borderRadius: radii.card,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
+    borderWidth: 1,
+  },
+  tileUnselected: {
+    backgroundColor: colors.surfaceCard,
+    borderColor: colors.borderSubtle,
+  },
+  tileSelected: {
+    backgroundColor: colors.brandPrimary,
+    borderColor: colors.brandPrimary,
+  },
+  tilePressed: {
+    opacity: 0.88,
+  },
+  iconCircle: {
+    width: componentDimensions.iconBadgeLg,
+    height: componentDimensions.iconBadgeLg,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircleUnselected: {
+    backgroundColor: colors.brandTint,
+  },
+  iconCircleSelected: {
+    backgroundColor: colors.textInverse,
   },
   tileTitle: {
     ...typography.cardTitle,
@@ -261,12 +324,41 @@ const styles = StyleSheet.create({
   tileTitleSelected: {
     color: colors.textInverse,
   },
+  modeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+  },
+  modeChipUnselected: {
+    backgroundColor: colors.bgCanvas,
+  },
+  modeChipSelected: {
+    backgroundColor: 'rgba(8, 11, 9, 0.16)',
+  },
   tileMeta: {
     ...typography.caption,
     color: colors.textSecondary,
+    fontWeight: '600',
   },
   tileMetaSelected: {
     color: colors.textInverse,
+  },
+  modeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs + 2,
+    paddingVertical: spacing.xs,
+  },
+  modeBannerText: {
+    ...typography.label,
+    color: colors.textSecondary,
+  },
+  startButton: {
+    marginTop: spacing.xs,
   },
   recoveryCard: {
     borderColor: colors.statusWarning,
@@ -284,19 +376,12 @@ const styles = StyleSheet.create({
   recoveryBtn: {
     flex: 1,
   },
-  indoorNote: {
-    gap: spacing.sm,
-  },
-  indoorText: {
-    ...typography.body,
-    color: colors.textSecondary,
-  },
   noticeCard: {
-    borderColor: colors.statusInfo,
-    backgroundColor: colors.statusInfoTint,
+    borderColor: colors.statusError,
+    backgroundColor: colors.statusErrorTint,
   },
   noticeText: {
     ...typography.body,
-    color: colors.statusInfo,
+    color: colors.statusError,
   },
 });

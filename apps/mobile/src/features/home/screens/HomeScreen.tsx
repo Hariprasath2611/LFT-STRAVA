@@ -2,15 +2,22 @@ import React, { useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import {
   Avatar,
-  Badge,
   Button,
   Card,
   Icon,
   OfflineBanner,
   ProgressBar,
   ScreenContainer,
+  type IconName,
 } from '../../../components';
-import { colors, componentDimensions, radii, spacing, typography } from '../../../theme/tokens';
+import {
+  colors,
+  componentDimensions,
+  iconSizes,
+  radii,
+  spacing,
+  typography,
+} from '../../../theme/tokens';
 import { useActivityData } from '../../activity/ActivityDataContext';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
@@ -31,10 +38,46 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
+function NavRow({
+  icon,
+  title,
+  subtitle,
+  trailing,
+  onPress,
+  accessibilityLabel,
+}: {
+  icon: IconName;
+  title: string;
+  subtitle: string;
+  trailing?: React.ReactNode;
+  onPress: () => void;
+  accessibilityLabel: string;
+}): React.JSX.Element {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.navRow, pressed && styles.navRowPressed]}
+    >
+      <View style={styles.navIconWrap}>
+        <Icon color={colors.brandPrimary} name={icon} size={iconSizes.md} />
+      </View>
+      <View style={styles.navText}>
+        <Text style={styles.navTitle}>{title}</Text>
+        <Text numberOfLines={1} style={styles.navSubtitle}>
+          {subtitle}
+        </Text>
+      </View>
+      {trailing ?? <Icon color={colors.textSecondary} name="chevronRight" size={iconSizes.md} />}
+    </Pressable>
+  );
+}
+
 /**
- * Approved Home Dashboard layout (UI-desing/Home.png):
- * - NO fabricated statistics: displays honest Day-1 empty/zero states awaiting backend APIs.
- * - NO daily step tracking: deferred to v1.1 Health integration (CONF-11).
+ * Approved Home Dashboard layout:
+ * - Preserves exact greeting and Km display formatting.
+ * - Zero fabricated statistics or deferred daily step counts.
  */
 export function HomeScreen({
   onOpenNotifications,
@@ -85,7 +128,7 @@ export function HomeScreen({
             style={styles.iconButton}
             testID="home-notifications-btn"
           >
-            <Icon color={colors.textPrimary} name="bell" size={20} />
+            <Icon color={colors.textPrimary} name="bell" size={iconSizes.md} />
           </Pressable>
           <Avatar name={user?.displayName ?? 'Athlete'} onPress={onOpenProfile} size="md" />
         </View>
@@ -93,9 +136,12 @@ export function HomeScreen({
 
       {showOfflineBanner ? <OfflineBanner /> : null}
 
-      {/* Hero Weekly Card (matches Home.png #39E66B block without fake stats) */}
-      <Card testID="home-hero-card" variant="hero">
-        <Text style={styles.heroLabel}>This week</Text>
+      {/* Hero Weekly Card — preserves exact Km display */}
+      <Card style={styles.heroCard} testID="home-hero-card" variant="hero">
+        <View style={styles.heroHeaderRow}>
+          <Text style={styles.heroLabel}>This week</Text>
+          <Icon color={colors.textInverse} name="route" size={iconSizes.md} />
+        </View>
         <View style={styles.heroMetricRow}>
           <Text style={styles.heroValue}>0.0</Text>
           <Text style={styles.heroUnit}>{distanceUnit}</Text>
@@ -106,75 +152,72 @@ export function HomeScreen({
           tone="onPrimary"
         />
         <Text style={styles.heroCaption}>
-          No weekly activity data yet. Stats update once tracking launches.
+          {completedActivities.length === 0
+            ? 'No workouts logged this week yet.'
+            : `${completedActivities.length} ${completedActivities.length === 1 ? 'workout' : 'workouts'} logged`}
         </Text>
       </Card>
 
-      {/* 2-Column KPI Summary */}
-      <View style={styles.statRow}>
-        <Card style={styles.statCard}>
-          <Text style={styles.statLabel}>Active time</Text>
+      {/* Unified KPI Strip (avoids unnecessary nested cards) */}
+      <View style={styles.kpiStrip}>
+        <View style={styles.kpiCell}>
+          <View style={styles.kpiLabelRow}>
+            <Icon color={colors.textSecondary} name="clock" size={iconSizes.sm} />
+            <Text style={styles.statLabel}>Active time</Text>
+          </View>
           <Text style={styles.statValue}>—</Text>
-        </Card>
-        <Card style={styles.statCard}>
-          <Text style={styles.statLabel}>Activities</Text>
+        </View>
+        <View style={styles.kpiDivider} />
+        <View style={styles.kpiCell}>
+          <View style={styles.kpiLabelRow}>
+            <Icon color={colors.textSecondary} name="activity" size={iconSizes.sm} />
+            <Text style={styles.statLabel}>Workouts</Text>
+          </View>
           <Text style={styles.statValue}>{completedActivities.length}</Text>
-        </Card>
+        </View>
       </View>
 
-      {/* Goals Card (replaces deferred Daily Steps card per CONF-11) */}
-      <Card
-        accessibilityLabel="Fitness goals"
-        onPress={onOpenGoals}
-        style={styles.rowCard}
-      >
-        <View style={styles.rowText}>
-          <Text style={styles.cardEyebrow}>Fitness goals</Text>
-          <Text style={styles.cardTitle}>No active goals yet</Text>
-          <Text style={styles.cardSubtitle}>
-            Set distance, duration, or consistency goals when available.
-          </Text>
-        </View>
-        <Icon color={colors.textSecondary} name="chevronRight" size={20} />
-      </Card>
-
-      {/* Recent Activity Card */}
-      <Card
-        accessibilityLabel="Recent activities"
-        onPress={onOpenActivityHistory}
-        style={styles.rowCard}
-      >
-        <View style={styles.rowText}>
-          <Text style={styles.cardTitle}>Recent activities</Text>
-          <Text style={styles.cardSubtitle}>
-            {activities.length === 0
-              ? 'No recorded workouts yet. Tap to view activity history.'
-              : `${activities.length} saved locally${syncSummary.totalUnsynced > 0 ? ` · ${syncSummary.totalUnsynced} pending sync` : ''}.`}
-          </Text>
-        </View>
-        <Icon color={colors.textSecondary} name="chevronRight" size={20} />
-      </Card>
-
-      {/* Challenges Teaser */}
-      <Card
-        accessibilityLabel="Challenges"
-        onPress={onOpenChallenges}
-        style={styles.rowCard}
-      >
-        <View style={styles.rowText}>
-          <Text style={styles.cardEyebrow}>Challenges</Text>
-          <Text style={styles.cardTitle}>Explore challenges</Text>
-          <Text style={styles.cardSubtitle}>Basic challenges ship in a later milestone.</Text>
-        </View>
-        <Badge label="Shell" tone="neutral" />
-      </Card>
-
       <Button
-        label="Quick start activity"
+        label="Start activity"
+        leadingIcon="play"
         onPress={onOpenActivity}
         testID="home-quick-start"
         variant="primary"
       />
+
+      {/* Clean hairline list section */}
+      <View style={styles.section}>
+        <Text style={styles.sectionHeading}>Overview</Text>
+        <View style={styles.listGroup}>
+          <NavRow
+            accessibilityLabel="Fitness goals"
+            icon="target"
+            onPress={onOpenGoals}
+            subtitle="No goals set"
+            title="Goals"
+          />
+          <View style={styles.rowDivider} />
+          <NavRow
+            accessibilityLabel="Recent activities"
+            icon="history"
+            onPress={onOpenActivityHistory}
+            subtitle={
+              activities.length === 0
+                ? 'No workouts logged yet'
+                : `${activities.length} saved${syncSummary.totalUnsynced > 0 ? ` · ${syncSummary.totalUnsynced} pending sync` : ''}`
+            }
+            title="Recent activities"
+          />
+          <View style={styles.rowDivider} />
+          <NavRow
+            accessibilityLabel="Challenges"
+            icon="challenges"
+            onPress={onOpenChallenges}
+            subtitle="Coming soon"
+            title="Challenges"
+          />
+        </View>
+      </View>
     </ScreenContainer>
   );
 }
@@ -208,16 +251,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  heroCard: {
+    padding: spacing.xl - 4,
+    gap: spacing.xs,
+  },
+  heroHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   heroLabel: {
-    ...typography.body,
+    ...typography.label,
     color: colors.textInverse,
-    fontWeight: '600',
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
   },
   heroMetricRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: spacing.xs,
-    marginBottom: spacing.xs,
+    marginVertical: 2,
   },
   heroValue: {
     ...typography.heroMetric,
@@ -232,44 +286,89 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: colors.textInverse,
     marginTop: spacing.xs,
+    opacity: 0.85,
   },
-  statRow: {
+  kpiStrip: {
     flexDirection: 'row',
-    gap: componentDimensions.gridGutter,
+    alignItems: 'center',
+    backgroundColor: colors.surfaceCard,
+    borderWidth: componentDimensions.cardBorderWidth,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.card,
+    paddingVertical: spacing.md,
   },
-  statCard: {
+  kpiCell: {
     flex: 1,
+    paddingHorizontal: spacing.lg,
     gap: spacing.xs,
   },
+  kpiLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  kpiDivider: {
+    width: 1,
+    alignSelf: 'stretch',
+    backgroundColor: colors.borderSubtle,
+  },
   statLabel: {
-    ...typography.label,
+    ...typography.caption,
     color: colors.textSecondary,
   },
   statValue: {
     ...typography.statValue,
     color: colors.textPrimary,
   },
-  rowCard: {
+  section: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  sectionHeading: {
+    ...typography.sectionTitle,
+    color: colors.textPrimary,
+    paddingHorizontal: 2,
+  },
+  listGroup: {
+    backgroundColor: colors.surfaceCard,
+    borderWidth: componentDimensions.cardBorderWidth,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.card,
+    overflow: 'hidden',
+  },
+  navRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md + 2,
     gap: spacing.md,
   },
-  rowText: {
+  navRowPressed: {
+    backgroundColor: colors.surfaceElevated,
+  },
+  navIconWrap: {
+    width: componentDimensions.iconBadgeSm,
+    height: componentDimensions.iconBadgeSm,
+    borderRadius: radii.sm,
+    backgroundColor: colors.brandTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navText: {
     flex: 1,
     gap: 2,
   },
-  cardEyebrow: {
-    ...typography.label,
-    color: colors.brandPrimary,
-    fontWeight: '700',
-  },
-  cardTitle: {
+  navTitle: {
     ...typography.cardTitle,
     color: colors.textPrimary,
   },
-  cardSubtitle: {
+  navSubtitle: {
     ...typography.label,
     color: colors.textSecondary,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: colors.borderSubtle,
+    marginLeft: spacing.lg + componentDimensions.iconBadgeSm + spacing.md,
   },
 });
