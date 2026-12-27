@@ -1,7 +1,15 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, componentDimensions, radii, spacing, typography } from '../theme/tokens';
+import {
+  colors,
+  componentDimensions,
+  iconSizes,
+  navigationStates,
+  radii,
+  spacing,
+  typography,
+} from '../theme/tokens';
 import { Icon, type IconName } from './Icon';
 
 export type MainTabKey = 'Home' | 'Explore' | 'Activity' | 'Challenges' | 'Profile';
@@ -55,13 +63,13 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps): Rea
                 ]}
                 testID={`tab-${item.key}`}
               >
-                <Icon color={colors.textInverse} name={item.icon} size={18} />
+                <Icon color={navigationStates.pillTint} name={item.icon} size={iconSizes.md} />
                 <Text style={styles.pillLabel}>{item.label}</Text>
               </Pressable>
             );
           }
 
-          const tint = isActive ? colors.brandPrimary : colors.textSecondary;
+          const tint = isActive ? navigationStates.activeTint : navigationStates.inactiveTint;
           return (
             <Pressable
               accessibilityLabel={item.label}
@@ -72,8 +80,11 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps): Rea
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
               testID={`tab-${item.key}`}
             >
-              <Icon color={tint} name={item.icon} size={20} />
-              <Text numberOfLines={1} style={[styles.label, { color: tint }]}>
+              <Icon active={isActive} color={tint} name={item.icon} size={22} />
+              <Text
+                numberOfLines={1}
+                style={[styles.label, { color: tint }, isActive && styles.labelActive]}
+              >
                 {item.label}
               </Text>
               {isActive ? <View style={styles.activeDot} /> : null}
@@ -129,6 +140,9 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.navLabel,
+  },
+  labelActive: {
+    fontWeight: '700',
   },
   activeDot: {
     width: 4,

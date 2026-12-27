@@ -1,6 +1,8 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors, iconSizes } from '../theme/tokens';
+
+type MciGlyph = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 export type IconName =
   | 'home'
@@ -24,370 +26,110 @@ export type IconName =
   | 'cycling'
   | 'swimming'
   | 'gym'
-  | 'hiking';
+  | 'hiking'
+  | 'clock'
+  | 'timer'
+  | 'gps'
+  | 'gpsOff'
+  | 'route'
+  | 'routes'
+  | 'elevation'
+  | 'speed'
+  | 'play'
+  | 'pause'
+  | 'stop'
+  | 'trash'
+  | 'edit'
+  | 'sync'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'close'
+  | 'undo'
+  | 'shield'
+  | 'eye'
+  | 'eyeOff'
+  | 'logout'
+  | 'calendar'
+  | 'flag'
+  | 'watch'
+  | 'history';
+
+interface IconMapping {
+  inactive: MciGlyph;
+  active?: MciGlyph;
+}
+
+/**
+ * Single consistent MaterialCommunityIcons mapping across LFT-STRAVA (Android & iOS).
+ * Uniform 24x24 grid, distinct silhouettes for all 6 sports, and filled active states for tabs.
+ */
+const ICON_MAP: Record<IconName, IconMapping> = {
+  home: { inactive: 'home-outline', active: 'home' },
+  activity: { inactive: 'pulse', active: 'pulse' },
+  explore: { inactive: 'compass-outline', active: 'compass' },
+  challenges: { inactive: 'trophy-outline', active: 'trophy' },
+  profile: { inactive: 'account-outline', active: 'account' },
+  bell: { inactive: 'bell-outline', active: 'bell' },
+  settings: { inactive: 'cog-outline', active: 'cog' },
+  chevronLeft: { inactive: 'chevron-left' },
+  chevronRight: { inactive: 'chevron-right' },
+  plus: { inactive: 'plus' },
+  search: { inactive: 'magnify' },
+  target: { inactive: 'target' },
+  lock: { inactive: 'lock-outline', active: 'lock' },
+  wifiOff: { inactive: 'wifi-off' },
+  alert: { inactive: 'alert-circle-outline', active: 'alert-circle' },
+  check: { inactive: 'check' },
+  // Distinct sports silhouettes
+  running: { inactive: 'run-fast' },
+  walking: { inactive: 'walk' },
+  cycling: { inactive: 'bike' },
+  hiking: { inactive: 'hiking' },
+  gym: { inactive: 'dumbbell' },
+  swimming: { inactive: 'swim' },
+  // Utility & action glyphs
+  clock: { inactive: 'clock-outline' },
+  timer: { inactive: 'timer-outline' },
+  gps: { inactive: 'crosshairs-gps' },
+  gpsOff: { inactive: 'crosshairs-off' },
+  route: { inactive: 'map-marker-path' },
+  routes: { inactive: 'routes' },
+  elevation: { inactive: 'elevation-rise' },
+  speed: { inactive: 'speedometer' },
+  play: { inactive: 'play' },
+  pause: { inactive: 'pause' },
+  stop: { inactive: 'stop' },
+  trash: { inactive: 'trash-can-outline' },
+  edit: { inactive: 'pencil-outline' },
+  sync: { inactive: 'sync' },
+  arrowUp: { inactive: 'arrow-up' },
+  arrowDown: { inactive: 'arrow-down' },
+  close: { inactive: 'close' },
+  undo: { inactive: 'undo' },
+  shield: { inactive: 'shield-check-outline', active: 'shield-check' },
+  eye: { inactive: 'eye-outline' },
+  eyeOff: { inactive: 'eye-off-outline' },
+  logout: { inactive: 'logout' },
+  calendar: { inactive: 'calendar-outline' },
+  flag: { inactive: 'flag-outline', active: 'flag' },
+  watch: { inactive: 'watch' },
+  history: { inactive: 'history' },
+};
 
 export interface IconProps {
   name: IconName;
   size?: number;
   color?: string;
+  active?: boolean;
 }
 
-/**
- * Lightweight zero-dependency geometric icon primitive for the Milestone 04 shell.
- * Ensures uniform 24x24 grid styling across Android, iOS, and unit tests without extra font packages.
- */
 export function Icon({
   name,
   size = iconSizes.md,
   color = colors.textPrimary,
+  active = false,
 }: IconProps): React.JSX.Element {
-  const s = size;
-  const stroke = Math.max(1.75, s * 0.09);
-
-  switch (name) {
-    case 'home':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.56,
-              height: s * 0.56,
-              borderTopWidth: stroke,
-              borderLeftWidth: stroke,
-              borderColor: color,
-              transform: [{ rotate: '45deg' }, { translateY: s * 0.08 }],
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              bottom: s * 0.14,
-              width: s * 0.56,
-              height: s * 0.42,
-              borderLeftWidth: stroke,
-              borderRightWidth: stroke,
-              borderBottomWidth: stroke,
-              borderColor: color,
-              borderBottomLeftRadius: 2,
-              borderBottomRightRadius: 2,
-            }}
-          />
-        </View>
-      );
-    case 'activity':
-      return (
-        <View style={[styles.box, styles.row, { width: s, height: s, gap: s * 0.12 }]}>
-          <View style={{ width: stroke, height: s * 0.36, backgroundColor: color, borderRadius: stroke }} />
-          <View style={{ width: stroke, height: s * 0.72, backgroundColor: color, borderRadius: stroke }} />
-          <View style={{ width: stroke, height: s * 0.48, backgroundColor: color, borderRadius: stroke }} />
-          <View style={{ width: stroke, height: s * 0.28, backgroundColor: color, borderRadius: stroke }} />
-        </View>
-      );
-    case 'explore':
-      return (
-        <View
-          style={[
-            styles.box,
-            {
-              width: s * 0.84,
-              height: s * 0.84,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-            },
-          ]}
-        >
-          <View
-            style={{
-              width: s * 0.28,
-              height: s * 0.28,
-              borderRadius: s,
-              backgroundColor: color,
-              transform: [{ rotate: '45deg' }],
-            }}
-          />
-        </View>
-      );
-    case 'challenges':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.52,
-              height: s * 0.42,
-              borderWidth: stroke,
-              borderColor: color,
-              borderBottomLeftRadius: s * 0.26,
-              borderBottomRightRadius: s * 0.26,
-            }}
-          />
-          <View style={{ width: stroke, height: s * 0.18, backgroundColor: color }} />
-          <View style={{ width: s * 0.42, height: stroke, backgroundColor: color, borderRadius: stroke }} />
-        </View>
-      );
-    case 'profile':
-      return (
-        <View style={[styles.box, { width: s, height: s, gap: s * 0.08 }]}>
-          <View
-            style={{
-              width: s * 0.34,
-              height: s * 0.34,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-            }}
-          />
-          <View
-            style={{
-              width: s * 0.64,
-              height: s * 0.28,
-              borderTopWidth: stroke,
-              borderLeftWidth: stroke,
-              borderRightWidth: stroke,
-              borderColor: color,
-              borderTopLeftRadius: s * 0.32,
-              borderTopRightRadius: s * 0.32,
-            }}
-          />
-        </View>
-      );
-    case 'bell':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.56,
-              height: s * 0.52,
-              borderWidth: stroke,
-              borderColor: color,
-              borderTopLeftRadius: s * 0.3,
-              borderTopRightRadius: s * 0.3,
-              borderBottomLeftRadius: 2,
-              borderBottomRightRadius: 2,
-            }}
-          />
-          <View style={{ width: s * 0.72, height: stroke, backgroundColor: color, borderRadius: stroke }} />
-          <View style={{ width: s * 0.18, height: s * 0.12, backgroundColor: color, borderBottomLeftRadius: s, borderBottomRightRadius: s }} />
-        </View>
-      );
-    case 'settings':
-      return (
-        <View
-          style={[
-            styles.box,
-            {
-              width: s * 0.78,
-              height: s * 0.78,
-              borderRadius: s,
-              borderWidth: stroke * 1.4,
-              borderColor: color,
-              borderStyle: 'dashed',
-            },
-          ]}
-        >
-          <View
-            style={{
-              width: s * 0.28,
-              height: s * 0.28,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-            }}
-          />
-        </View>
-      );
-    case 'chevronLeft':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.42,
-              height: s * 0.42,
-              borderLeftWidth: stroke,
-              borderBottomWidth: stroke,
-              borderColor: color,
-              transform: [{ rotate: '45deg' }, { translateX: s * 0.08 }],
-            }}
-          />
-        </View>
-      );
-    case 'chevronRight':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.42,
-              height: s * 0.42,
-              borderRightWidth: stroke,
-              borderTopWidth: stroke,
-              borderColor: color,
-              transform: [{ rotate: '45deg' }, { translateX: -s * 0.08 }],
-            }}
-          />
-        </View>
-      );
-    case 'plus':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View style={{ position: 'absolute', width: s * 0.64, height: stroke, backgroundColor: color, borderRadius: stroke }} />
-          <View style={{ position: 'absolute', width: stroke, height: s * 0.64, backgroundColor: color, borderRadius: stroke }} />
-        </View>
-      );
-    case 'search':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.56,
-              height: s * 0.56,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-              transform: [{ translateX: -s * 0.08 }, { translateY: -s * 0.08 }],
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              bottom: s * 0.14,
-              right: s * 0.14,
-              width: s * 0.28,
-              height: stroke,
-              backgroundColor: color,
-              borderRadius: stroke,
-              transform: [{ rotate: '45deg' }],
-            }}
-          />
-        </View>
-      );
-    case 'target':
-      return (
-        <View
-          style={[
-            styles.box,
-            {
-              width: s * 0.82,
-              height: s * 0.82,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-            },
-          ]}
-        >
-          <View
-            style={{
-              width: s * 0.46,
-              height: s * 0.46,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <View style={{ width: s * 0.16, height: s * 0.16, borderRadius: s, backgroundColor: color }} />
-          </View>
-        </View>
-      );
-    case 'lock':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.36,
-              height: s * 0.26,
-              borderTopWidth: stroke,
-              borderLeftWidth: stroke,
-              borderRightWidth: stroke,
-              borderColor: color,
-              borderTopLeftRadius: s * 0.2,
-              borderTopRightRadius: s * 0.2,
-              marginBottom: -1,
-            }}
-          />
-          <View
-            style={{
-              width: s * 0.58,
-              height: s * 0.42,
-              borderWidth: stroke,
-              borderColor: color,
-              borderRadius: 3,
-            }}
-          />
-        </View>
-      );
-    case 'wifiOff':
-    case 'alert':
-      return (
-        <View
-          style={[
-            styles.box,
-            {
-              width: s * 0.82,
-              height: s * 0.82,
-              borderRadius: s,
-              borderWidth: stroke,
-              borderColor: color,
-              gap: s * 0.08,
-            },
-          ]}
-        >
-          <View style={{ width: stroke, height: s * 0.28, backgroundColor: color, borderRadius: stroke }} />
-          <View style={{ width: stroke, height: stroke, backgroundColor: color, borderRadius: stroke }} />
-        </View>
-      );
-    case 'check':
-      return (
-        <View style={[styles.box, { width: s, height: s }]}>
-          <View
-            style={{
-              width: s * 0.54,
-              height: s * 0.3,
-              borderLeftWidth: stroke,
-              borderBottomWidth: stroke,
-              borderColor: color,
-              transform: [{ rotate: '-45deg' }, { translateY: -s * 0.06 }],
-            }}
-          />
-        </View>
-      );
-    default: {
-      // Sport-specific subtle geometric emblem
-      const isIndoor = name === 'gym' || name === 'swimming';
-      return (
-        <View
-          style={[
-            styles.box,
-            {
-              width: s * 0.82,
-              height: s * 0.82,
-              borderRadius: isIndoor ? s * 0.2 : s,
-              borderWidth: stroke,
-              borderColor: color,
-            },
-          ]}
-        >
-          <View
-            style={{
-              width: s * 0.28,
-              height: s * 0.28,
-              borderRadius: isIndoor ? 2 : s,
-              backgroundColor: color,
-            }}
-          />
-        </View>
-      );
-    }
-  }
+  const entry = ICON_MAP[name];
+  const glyph = active && entry.active ? entry.active : entry.inactive;
+  return <MaterialCommunityIcons color={color} name={glyph} size={size} />;
 }
-
-const styles = StyleSheet.create({
-  box: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-  },
-});

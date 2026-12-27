@@ -7,7 +7,8 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
-import { colors, componentDimensions, radii, spacing, typography } from '../theme/tokens';
+import { colors, componentDimensions, iconSizes, radii, spacing, typography } from '../theme/tokens';
+import { Icon } from './Icon';
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   label?: string;
@@ -70,7 +71,11 @@ export function TextField({
             onPress={() => setHidden((prev) => !prev)}
             style={styles.toggle}
           >
-            <Text style={styles.toggleText}>{hidden ? 'Show' : 'Hide'}</Text>
+            <Icon
+              color={colors.textSecondary}
+              name={hidden ? 'eye' : 'eyeOff'}
+              size={iconSizes.md}
+            />
           </Pressable>
         ) : null}
       </View>
@@ -122,13 +127,9 @@ const styles = StyleSheet.create({
   },
   toggle: {
     minHeight: componentDimensions.minTouchTarget,
+    width: componentDimensions.iconBadgeSm,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingLeft: spacing.xs,
-  },
-  toggleText: {
-    ...typography.label,
-    color: colors.brandPrimary,
-    fontWeight: '600',
   },
   errorText: {
     ...typography.label,

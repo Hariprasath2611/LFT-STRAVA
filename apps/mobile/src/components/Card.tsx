@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { colors, componentDimensions, elevation, radii, spacing } from '../theme/tokens';
 
-export type CardVariant = 'standard' | 'hero' | 'selected';
+export type CardVariant = 'standard' | 'hero' | 'selected' | 'subtle' | 'flat';
 
 export interface CardProps {
   children: React.ReactNode;
@@ -28,7 +28,13 @@ export function Card({
   testID,
 }: CardProps): React.JSX.Element {
   const variantStyle =
-    variant === 'hero' || variant === 'selected' ? styles.hero : styles.standard;
+    variant === 'hero' || variant === 'selected'
+      ? styles.hero
+      : variant === 'subtle'
+        ? styles.subtle
+        : variant === 'flat'
+          ? styles.flat
+          : styles.standard;
 
   if (onPress) {
     return (
@@ -71,6 +77,19 @@ const styles = StyleSheet.create({
   hero: {
     backgroundColor: colors.brandPrimary,
     borderWidth: 0,
+  },
+  subtle: {
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: componentDimensions.cardBorderWidth,
+    borderColor: colors.borderSubtle,
+    ...elevation.none,
+  },
+  flat: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    paddingHorizontal: 0,
+    paddingVertical: spacing.xs,
+    ...elevation.none,
   },
   pressed: {
     opacity: 0.88,

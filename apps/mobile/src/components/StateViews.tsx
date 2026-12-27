@@ -84,7 +84,7 @@ export interface OfflineBannerProps {
  * Explicitly warns that offline state has NOT synchronized data with the backend.
  */
 export const DEFAULT_OFFLINE_MESSAGE =
-  'Offline — data has not synced yet. Changes will retry when connected.';
+  'Offline — not synced yet. Changes save locally and sync when connected.';
 
 export function OfflineBanner({
   message = DEFAULT_OFFLINE_MESSAGE,
@@ -98,7 +98,7 @@ export function OfflineBanner({
 }
 
 export function SessionExpiredBanner({
-  message = 'Your session expired or was revoked. Please sign in again.',
+  message = 'Session expired. Sign in again to continue.',
   onSignIn,
 }: {
   message?: string;
@@ -115,11 +115,13 @@ export function SessionExpiredBanner({
 }
 
 export function PermissionRequiredCard({
+  icon = 'lock',
   title,
   description,
-  actionLabel = 'Review permissions',
+  actionLabel = 'Check permissions',
   onAction,
 }: {
+  icon?: IconName;
   title: string;
   description: string;
   actionLabel?: string;
@@ -128,7 +130,7 @@ export function PermissionRequiredCard({
   return (
     <Card style={styles.permissionCard}>
       <View style={styles.rowHeader}>
-        <Icon color={colors.statusWarning} name="lock" size={20} />
+        <Icon color={colors.statusWarning} name={icon} size={20} />
         <Text style={styles.permissionTitle}>{title}</Text>
       </View>
       <Text style={styles.stateDescription}>{description}</Text>

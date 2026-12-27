@@ -1,10 +1,12 @@
 import React from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
-import { colors, componentDimensions, radii, spacing, typography } from '../theme/tokens';
+import { colors, componentDimensions, iconSizes, radii, spacing, typography } from '../theme/tokens';
+import { Icon, type IconName } from './Icon';
 
 export interface ToggleRowProps {
   label: string;
   description?: string;
+  icon?: IconName;
   value: boolean;
   onValueChange: (next: boolean) => void;
   disabled?: boolean;
@@ -13,12 +15,22 @@ export interface ToggleRowProps {
 export function ToggleRow({
   label,
   description,
+  icon,
   value,
   onValueChange,
   disabled = false,
 }: ToggleRowProps): React.JSX.Element {
   return (
     <View style={styles.row}>
+      {icon ? (
+        <View style={styles.iconWrap}>
+          <Icon
+            color={value ? colors.brandPrimary : colors.textSecondary}
+            name={icon}
+            size={iconSizes.md}
+          />
+        </View>
+      ) : null}
       <View style={styles.textBlock}>
         <Text style={styles.label}>{label}</Text>
         {description ? <Text style={styles.description}>{description}</Text> : null}
@@ -48,6 +60,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+  },
+  iconWrap: {
+    width: componentDimensions.iconBadgeSm,
+    height: componentDimensions.iconBadgeSm,
+    borderRadius: radii.sm,
+    backgroundColor: colors.bgCanvas,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   textBlock: {
     flex: 1,

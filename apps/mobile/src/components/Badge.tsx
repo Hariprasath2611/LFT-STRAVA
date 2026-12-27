@@ -36,11 +36,11 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     borderWidth: 1,
     borderRadius: radii.pill,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
     paddingVertical: 3,
   },
   text: {
     ...typography.caption,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });

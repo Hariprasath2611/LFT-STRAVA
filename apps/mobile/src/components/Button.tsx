@@ -4,10 +4,12 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { colors, componentDimensions, radii, typography } from '../theme/tokens';
+import { colors, componentDimensions, iconSizes, radii, spacing, typography } from '../theme/tokens';
+import { Icon, type IconName } from './Icon';
 
 export type ButtonVariant =
   | 'primary'
@@ -23,6 +25,7 @@ export interface ButtonProps {
   loading?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  leadingIcon?: IconName;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   testID?: string;
@@ -35,6 +38,7 @@ export function Button({
   loading = false,
   disabled = false,
   compact = false,
+  leadingIcon,
   style,
   accessibilityLabel,
   testID,
@@ -70,7 +74,16 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={textColor} />
       ) : (
-        <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+        <View style={styles.content}>
+          {leadingIcon ? (
+            <Icon
+              color={textColor}
+              name={leadingIcon}
+              size={compact ? iconSizes.sm : iconSizes.md}
+            />
+          ) : null}
+          <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+        </View>
       )}
     </Pressable>
   );
@@ -115,6 +128,12 @@ const styles = StyleSheet.create({
   },
   compact: {
     minHeight: componentDimensions.buttonCompactHeight,
+  },
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs + 2,
   },
   label: {
     ...typography.buttonLabel,
