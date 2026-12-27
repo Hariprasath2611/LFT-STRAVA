@@ -13,7 +13,7 @@ import type { ExpoConfig } from 'expo/config';
 const googleIosUrlScheme = String(process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME ?? '').trim();
 
 const plugins: NonNullable<ExpoConfig['plugins']> = [
-  'expo-dev-client',
+  ['expo-dev-client', { toolsButton: false }],
   'expo-sqlite',
   'expo-secure-store',
   [
