@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ActivityType } from '@lft-strava/shared';
+import { DatabaseService } from '../database.service';
 import type { QueryExecutor } from '../database.types';
 import { BaseRepository } from './base.repository';
 
@@ -22,6 +23,10 @@ export interface CreateGoalInput {
 
 @Injectable()
 export class GoalsRepository extends BaseRepository {
+  constructor(database: DatabaseService) {
+    super(database);
+  }
+
   async createGoal(input: CreateGoalInput, executor?: QueryExecutor): Promise<GoalRecord> {
     const res = await this.execute<GoalRecord>(
       `INSERT INTO goals (user_id, goal_type, target_value_si, eligible_sports)

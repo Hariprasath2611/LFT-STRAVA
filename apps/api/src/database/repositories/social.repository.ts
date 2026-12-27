@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
 import type { QueryExecutor } from '../database.types';
 import { BaseRepository } from './base.repository';
 
 @Injectable()
 export class SocialRepository extends BaseRepository {
+  constructor(database: DatabaseService) {
+    super(database);
+  }
+
   async upsertFollow(
     followerId: string,
     followeeId: string,

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ActivityType, ActivityVisibility, TrackingEngineType } from '@lft-strava/shared';
+import { DatabaseService } from '../database.service';
 import type { QueryExecutor } from '../database.types';
 import { BaseRepository } from './base.repository';
 
@@ -51,6 +52,10 @@ export interface SaveSwimSessionInput {
 
 @Injectable()
 export class ActivitiesRepository extends BaseRepository {
+  constructor(database: DatabaseService) {
+    super(database);
+  }
+
   async createActivity(
     input: CreateActivityInput,
     executor?: QueryExecutor,

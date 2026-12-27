@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
 import type {
   ActivityVisibility,
   DistanceUnit,
@@ -65,6 +66,10 @@ export interface UpsertPreferencesInput {
 
 @Injectable()
 export class UsersRepository extends BaseRepository {
+  constructor(database: DatabaseService) {
+    super(database);
+  }
+
   async createUser(input: CreateUserInput, executor?: QueryExecutor): Promise<UserRecord> {
     const res = await this.execute<UserRecord>(
       `INSERT INTO users (email, role)

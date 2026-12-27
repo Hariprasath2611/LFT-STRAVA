@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ActivityType } from '@lft-strava/shared';
+import { DatabaseService } from '../database.service';
 import type { QueryExecutor } from '../database.types';
 import { BaseRepository } from './base.repository';
 
@@ -25,6 +26,10 @@ export interface CreateChallengeInput {
 
 @Injectable()
 export class ChallengesRepository extends BaseRepository {
+  constructor(database: DatabaseService) {
+    super(database);
+  }
+
   async createChallenge(
     input: CreateChallengeInput,
     executor?: QueryExecutor,

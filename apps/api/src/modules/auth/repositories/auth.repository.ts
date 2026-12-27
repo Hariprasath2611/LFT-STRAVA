@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ClientPlatform, ExperienceLevel, OAuthProvider } from '@lft-strava/shared';
+import { DatabaseService } from '../../../database/database.service';
 import type { QueryExecutor } from '../../../database/database.types';
 import { BaseRepository } from '../../../database/repositories/base.repository';
 import type { PersistedRole } from '../services/token.service';
@@ -97,6 +98,10 @@ const USER_WITH_PROFILE_SELECT = `
 
 @Injectable()
 export class AuthRepository extends BaseRepository {
+  constructor(database: DatabaseService) {
+    super(database);
+  }
+
   async findUserByEmail(email: string, executor?: QueryExecutor): Promise<AuthUserRow | null> {
     const res = await this.execute<AuthUserRow>(
       `${USER_WITH_PROFILE_SELECT} WHERE lower(u.email) = lower($1)`,

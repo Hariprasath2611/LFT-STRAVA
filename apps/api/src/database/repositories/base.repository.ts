@@ -1,3 +1,4 @@
+import { Inject } from '@nestjs/common';
 import type { QueryResult, QueryResultRow } from 'pg';
 import { mapDatabaseError } from '../database.errors';
 import { DatabaseService } from '../database.service';
@@ -9,7 +10,7 @@ import type { QueryExecutor } from '../database.types';
  * can compose multi-repository writes inside DatabaseService.withTransaction().
  */
 export abstract class BaseRepository {
-  constructor(protected readonly database: DatabaseService) {}
+  constructor(@Inject(DatabaseService) protected readonly database: DatabaseService) {}
 
   protected async execute<T extends QueryResultRow>(
     sql: string,
