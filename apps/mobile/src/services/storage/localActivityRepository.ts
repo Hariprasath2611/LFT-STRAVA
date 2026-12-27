@@ -747,14 +747,16 @@ export class LocalActivityRepository {
     const counts = new Map(rows.map((r) => [r.state, Number(r.cnt)]));
     const pending = counts.get('pending') ?? 0;
     const uploading = counts.get('uploading') ?? 0;
+    const retryWait = counts.get('retry_wait') ?? 0;
     const failed = counts.get('failed') ?? 0;
     const conflict = counts.get('conflict') ?? 0;
     return {
       pending,
       uploading,
+      retryWait,
       failed,
       conflict,
-      totalUnsynced: pending + uploading + failed + conflict,
+      totalUnsynced: pending + uploading + retryWait + failed + conflict,
     };
   }
 

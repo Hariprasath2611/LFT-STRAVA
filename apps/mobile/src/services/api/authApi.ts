@@ -25,6 +25,7 @@ export class ApiClientError extends Error {
     public readonly code: string,
     message: string,
     public readonly details?: readonly { field?: string; issue: string }[],
+    public readonly retryAfterSeconds?: number | null,
   ) {
     super(message);
     this.name = 'ApiClientError';
@@ -225,11 +226,24 @@ export class AuthApiClient {
     return stored;
   }
 
+  /**
+   * Public authenticated request helper reusing the single-flight refresh lock.
+   * Never exposes access or refresh tokens to callers or logs.
+   */
+  authenticatedRequest<T>(
+    path: string,
+    init: RequestInit,
+    options?: { timeoutMs?: number },
+  ): Promise<T> {
+    return this.request<T>(path, init, true, false, options?.timeoutMs);
+  }
+
   private async request<T>(
     path: string,
     init: RequestInit,
     authenticated: boolean,
     hasRetriedRefresh = false,
+    timeoutMs?: number,
   ): Promise<T> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -245,24 +259,35 @@ export class AuthApiClient {
       headers.Authorization = `Bearer ${session.accessToken}`;
     }
 
+    const controller = timeoutMs && !init.signal ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         ...init,
         headers,
+        signal: init.signal ?? controller?.signal,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new ApiClientError(408, 'REQUEST_TIMEOUT', 'Request timed out. Will retry later.');
+      }
       throw new ApiClientError(
         0,
         'NETWORK_ERROR',
         'Network request failed. Check your connection and try again.',
       );
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
 
     if (response.status === 401 && authenticated && !hasRetriedRefresh) {
       const refreshed = await this.refreshSessionSingleFlight();
       if (refreshed) {
-        return this.request<T>(path, init, true, true);
+        return this.request<T>(path, init, true, true, timeoutMs);
       }
       throw new ApiClientError(401, 'SESSION_REVOKED', 'Your session has expired. Please sign in again.');
     }
@@ -275,6 +300,19 @@ export class AuthApiClient {
   }
 
   private async parseErrorResponse(response: Response): Promise<ApiClientError> {
+    const retryAfterHeader = response.headers?.get?.('retry-after');
+    let retryAfterSeconds: number | null = null;
+    if (retryAfterHeader) {
+      const numeric = Number(retryAfterHeader);
+      if (Number.isFinite(numeric) && numeric >= 0) {
+        retryAfterSeconds = Math.ceil(numeric);
+      } else {
+        const parsedDate = Date.parse(retryAfterHeader);
+        if (!Number.isNaN(parsedDate)) {
+          retryAfterSeconds = Math.max(0, Math.ceil((parsedDate - Date.now()) / 1000));
+        }
+      }
+    }
     try {
       const body = (await response.json()) as Partial<ApiErrorResponse>;
       if (body.error?.message) {
@@ -283,6 +321,7 @@ export class AuthApiClient {
           body.error.code ?? 'API_ERROR',
           body.error.message,
           body.error.details,
+          retryAfterSeconds,
         );
       }
     } catch {
@@ -292,6 +331,8 @@ export class AuthApiClient {
       response.status,
       'API_ERROR',
       `Request failed with status ${response.status}.`,
+      undefined,
+      retryAfterSeconds,
     );
   }
 }
