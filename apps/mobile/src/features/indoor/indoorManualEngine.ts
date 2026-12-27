@@ -9,6 +9,7 @@ import type {
   SwimPoolUnit,
   SwimSessionDraft,
 } from '@lft-strava/shared';
+import { generateSecureHexId } from '../../services/random';
 import type { LocalActivityRepository } from '../../services/storage/localActivityRepository';
 import type { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { ElapsedSessionClock } from '../gps/gpsCalculations';
@@ -89,14 +90,7 @@ export interface IndoorManualEngineOptions {
 }
 
 function generateLocalId(prefix: string): string {
-  const bytes = new Uint8Array(8);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    throw new Error('Secure random generator is unavailable.');
-  }
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${prefix}-${hex}`;
+  return generateSecureHexId(prefix, 8);
 }
 
 /**

@@ -1,22 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LocationPermissionStatus, OutdoorGpsActivity } from '@lft-strava/shared';
+import { generateSecureUuid } from '../../services/random';
 import { useActivityData } from '../activity/ActivityDataContext';
 import { useAuth } from '../auth/AuthContext';
 import { ExpoLocationProviderAdapter } from './locationProvider';
 import { OutdoorGpsEngine, type LiveGpsSnapshot } from './outdoorGpsEngine';
-
-function generateSessionUuid(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    throw new Error('Secure random UUID generator is unavailable.');
-  }
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 export interface GpsTrackingContextValue {
   snapshot: LiveGpsSnapshot | null;
@@ -120,7 +108,7 @@ export function GpsTrackingProvider({
           const upgraded = await engine.requestLocationPermission(true);
           setPermissionStatus(upgraded);
         }
-        const sessionUuid = generateSessionUuid();
+        const sessionUuid = generateSecureUuid();
         const started = await engine.startSession(sportType, sessionUuid);
         await refresh();
         return started;

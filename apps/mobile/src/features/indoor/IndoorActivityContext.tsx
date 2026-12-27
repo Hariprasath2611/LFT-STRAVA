@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { SwimPoolUnit } from '@lft-strava/shared';
+import { generateSecureUuid } from '../../services/random';
 import { useActivityData } from '../activity/ActivityDataContext';
 import { useAuth } from '../auth/AuthContext';
 import type { StarterExercise } from './exerciseCatalog';
@@ -10,19 +11,6 @@ import {
   type LiveIndoorSnapshot,
   type LiveSwimSnapshot,
 } from './indoorManualEngine';
-
-function generateSessionUuid(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    throw new Error('Secure random UUID generator is unavailable.');
-  }
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 export interface IndoorActivityContextValue {
   snapshot: LiveIndoorSnapshot | null;
@@ -144,14 +132,14 @@ export function IndoorActivityProvider({
       clearSummary: () => setLastCompletedSummary(null),
       startGymWorkout: async (title) => {
         setLastCompletedSummary(null);
-        const snap = await runAction((e) => e.startGymWorkout(generateSessionUuid(), title));
+        const snap = await runAction((e) => e.startGymWorkout(generateSecureUuid(), title));
         await refresh();
         return snap;
       },
       startSwimSession: async (params) => {
         setLastCompletedSummary(null);
         const snap = await runAction((e) =>
-          e.startSwimSession({ ...params, sessionUuid: generateSessionUuid() }),
+          e.startSwimSession({ ...params, sessionUuid: generateSecureUuid() }),
         );
         await refresh();
         return snap;

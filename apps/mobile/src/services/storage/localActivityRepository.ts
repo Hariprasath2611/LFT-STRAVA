@@ -21,6 +21,7 @@ import {
   type TrackingEngineType,
   type UpdateLocalActivityInput,
 } from '@lft-strava/shared';
+import { generateSecureUuid } from '../random';
 import type { SqliteBindValue, SqliteExecutor } from './sqlite';
 
 export class DuplicateClientActivityError extends Error {
@@ -118,19 +119,6 @@ interface SyncQueueRow {
   last_error_message: string | null;
   created_at_utc: string;
   updated_at_utc: string;
-}
-
-function generateId(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    throw new Error('Secure random UUID generator is unavailable.');
-  }
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function parseJsonObject<T extends object>(raw: string): T {
@@ -231,7 +219,7 @@ export class LocalActivityRepository {
       throw new Error('Activity title must be between 1 and 160 characters.');
     }
 
-    const id = input.id ?? generateId();
+    const id = input.id ?? generateSecureUuid();
     const localTimezone = input.localTimezone ?? 'UTC';
     const localDate = deriveLocalDateKey(input.startedAtUtc, localTimezone);
     const nowUtc = new Date().toISOString();
@@ -835,7 +823,7 @@ export class LocalActivityRepository {
          payload_json, state, attempt_count, created_at_utc, updated_at_utc
        ) VALUES (?, ?, 'activity', ?, ?, ?, ?, 'pending', 0, ?, ?)`,
       [
-        generateId(),
+        generateSecureUuid(),
         params.userId,
         params.entityId,
         params.clientActivityId,
