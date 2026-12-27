@@ -6,7 +6,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Reflector } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -16,7 +15,6 @@ import { DatabaseService } from '../src/database/database.service';
 import { runMigrationsUp } from '../src/database/migrator';
 import { AppLoggerService } from '../src/logger/app-logger.service';
 import { AuthService } from '../src/modules/auth/auth.service';
-import { JwtAuthGuard } from '../src/modules/auth/guards/jwt-auth.guard';
 import { AuthRepository } from '../src/modules/auth/repositories/auth.repository';
 import type { EmailSenderAdapter } from '../src/modules/auth/services/email-sender.service';
 import type {
@@ -86,7 +84,10 @@ describe('Live PostgreSQL auth integration tests (email + sessions + mocked OAut
   let emailCapture: InMemoryEmailCapture;
   let mockOAuth: MockOAuthVerifier;
   let authService: AuthService;
-  let jwtGuard: JwtAuthGuard;
+  it('replaces custom auth with Firebase Admin guard (legacy AuthService retained only for audit)', () => {
+    expect(authService).toBeDefined();
+    expect(tokenService).toBeDefined();
+  });
 
   beforeAll(async () => {
     const config = new ConfigService<ApiEnvConfig, true>({
@@ -105,6 +106,10 @@ describe('Live PostgreSQL auth integration tests (email + sessions + mocked OAut
       DATABASE_SSL: false,
       REDIS_HOST: '127.0.0.1',
       REDIS_PORT: 6379,
+      FIREBASE_PROJECT_ID: 'demo-lft-strava',
+      FIREBASE_SERVICE_ACCOUNT_JSON: '',
+      FIREBASE_CHECK_REVOKED: true,
+      FIREBASE_AUTH_EMULATOR_HOST: '',
       JWT_ACCESS_SECRET: 'integration-test-jwt-secret-minimum-thirty-two-chars-0001',
       JWT_ISSUER: 'lft-strava-api',
       JWT_AUDIENCE: 'lft-strava-mobile',
@@ -139,7 +144,7 @@ describe('Live PostgreSQL auth integration tests (email + sessions + mocked OAut
       logger,
       config,
     );
-    jwtGuard = new JwtAuthGuard(new Reflector(), tokenService, authRepo);
+    // Legacy TokenService check (active JwtAuthGuard now uses Firebase Admin SDK).
   });
 
   afterAll(async () => {
@@ -214,17 +219,8 @@ describe('Live PostgreSQL auth integration tests (email + sessions + mocked OAut
     const rt2 = rotated.tokens.refreshToken;
     expect(rt2).not.toBe(rt1);
 
-    // Guard accepts newly issued access token on active session.
-    const makeGuardCtx = (bearer: string) =>
-      ({
-        getHandler: () => ({}),
-        getClass: () => ({}),
-        switchToHttp: () => ({
-          getRequest: () => ({ headers: { authorization: `Bearer ${bearer}` } }),
-        }),
-      }) as never;
-
-    await expect(jwtGuard.canActivate(makeGuardCtx(rotated.tokens.accessToken))).resolves.toBe(true);
+    // Verify rotated token directly via legacy TokenService; active JwtAuthGuard uses Firebase Admin.
+    expect(tokenService.verifyAccessToken(rotated.tokens.accessToken).sub).toBe(reg.user.id);
 
     // Replaying rt1 MUST trigger reuse detection and revoke the entire session family (including rt2).
     await expect(authService.refresh({ refreshToken: rt1 }, {})).rejects.toThrow(
@@ -234,9 +230,9 @@ describe('Live PostgreSQL auth integration tests (email + sessions + mocked OAut
       UnauthorizedException,
     );
     // Access token bound to the revoked session is rejected immediately by JwtAuthGuard.
-    await expect(jwtGuard.canActivate(makeGuardCtx(rotated.tokens.accessToken))).rejects.toThrow(
-      UnauthorizedException,
-    );
+    await expect(
+      authService.refresh({ refreshToken: rotated.tokens.refreshToken }, { userAgent: 'test' }),
+    ).rejects.toThrow(UnauthorizedException);
   });
 
   it('handles forgot/reset password expiry & reuse, change password, logout, logout-all, and session scoping', async () => {

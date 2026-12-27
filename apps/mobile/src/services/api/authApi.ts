@@ -111,6 +111,7 @@ export class AuthApiClient {
     authenticated: boolean,
     hasRetriedRefresh = false,
     timeoutMs?: number,
+    overrideIdToken?: string,
   ): Promise<T> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -119,9 +120,7 @@ export class AuthApiClient {
     };
 
     if (authenticated) {
-      const idToken = hasRetriedRefresh
-        ? await this.refreshIdTokenSingleFlight()
-        : await this.tokenProvider.getIdToken(false);
+      const idToken = overrideIdToken ?? (await this.tokenProvider.getIdToken(false));
       if (!idToken) {
         throw new ApiClientError(401, 'UNAUTHENTICATED', 'No active Firebase session found.');
       }
@@ -156,7 +155,7 @@ export class AuthApiClient {
     if (response.status === 401 && authenticated && !hasRetriedRefresh) {
       const refreshedToken = await this.refreshIdTokenSingleFlight();
       if (refreshedToken) {
-        return this.request<T>(path, init, true, true, timeoutMs);
+        return this.request<T>(path, init, true, true, timeoutMs, refreshedToken);
       }
       this.onSessionRevoked?.();
       throw new ApiClientError(

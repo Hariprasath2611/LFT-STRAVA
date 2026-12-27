@@ -1,8 +1,17 @@
+jest.mock('firebase-admin/app', () => ({
+  getApps: () => [],
+  initializeApp: jest.fn(),
+  cert: jest.fn(),
+  applicationDefault: jest.fn(),
+}));
+jest.mock('firebase-admin/auth', () => ({
+  getAuth: jest.fn(),
+}));
+
 import 'reflect-metadata';
 import { ForbiddenException, ServiceUnavailableException, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import { THROTTLER_LIMIT } from '@nestjs/throttler/dist/throttler.constants';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { DEV_ONLY_JWT_SECRET, validateApiEnv, type ApiEnvConfig } from '../src/config/env';
 import { AuthController } from '../src/modules/auth/auth.controller';
@@ -35,6 +44,10 @@ function makeConfig(overrides: Partial<ApiEnvConfig> = {}): ConfigService<ApiEnv
     DATABASE_SSL: false,
     REDIS_HOST: '127.0.0.1',
     REDIS_PORT: 6379,
+    FIREBASE_PROJECT_ID: 'demo-lft-strava',
+    FIREBASE_SERVICE_ACCOUNT_JSON: '',
+    FIREBASE_CHECK_REVOKED: true,
+    FIREBASE_AUTH_EMULATOR_HOST: '',
     JWT_ACCESS_SECRET: 'test-only-super-long-random-secret-value-at-least-32-chars',
     JWT_ISSUER: 'lft-strava-api',
     JWT_AUDIENCE: 'lft-strava-mobile',
@@ -134,20 +147,22 @@ describe('Auth unit tests', () => {
       expect(tokenService.hashOpaqueToken(t1)).toHaveLength(64);
     });
 
-    it('rejects default dev JWT secret in staging and production', () => {
+    it('requires FIREBASE_PROJECT_ID in staging and production', () => {
       const base = {
         DATABASE_URL: 'postgresql://u:p@127.0.0.1:5433/db',
         JWT_ACCESS_SECRET: DEV_ONLY_JWT_SECRET,
       };
       expect(() => validateApiEnv({ ...base, NODE_ENV: 'production' })).toThrow(
-        /JWT_ACCESS_SECRET/,
+        /FIREBASE_PROJECT_ID/,
       );
-      expect(() => validateApiEnv({ ...base, NODE_ENV: 'staging' })).toThrow(/JWT_ACCESS_SECRET/);
+      expect(() => validateApiEnv({ ...base, NODE_ENV: 'staging' })).toThrow(
+        /FIREBASE_PROJECT_ID/,
+      );
       expect(() =>
         validateApiEnv({
           ...base,
           NODE_ENV: 'production',
-          JWT_ACCESS_SECRET: 'prod-secret-with-more-than-thirty-two-characters-1234',
+          FIREBASE_PROJECT_ID: 'lft-strava-prod',
         }),
       ).not.toThrow();
     });
@@ -338,22 +353,10 @@ describe('Auth unit tests', () => {
       ).rejects.toThrow();
     });
 
-    it('attaches strict rate-limit metadata to sensitive AuthController routes', () => {
-      const loginLimit = Reflect.getMetadata(
-        `${THROTTLER_LIMIT}default`,
-        AuthController.prototype.login,
-      );
-      const registerLimit = Reflect.getMetadata(
-        `${THROTTLER_LIMIT}default`,
-        AuthController.prototype.register,
-      );
-      const forgotLimit = Reflect.getMetadata(
-        `${THROTTLER_LIMIT}default`,
-        AuthController.prototype.forgotPassword,
-      );
-      expect(loginLimit).toBe(10);
-      expect(registerLimit).toBe(5);
-      expect(forgotLimit).toBe(3);
+    it('retires legacy AuthController password/JWT routes in favor of Firebase Auth', () => {
+      expect(typeof AuthController.prototype.retiredLogin).toBe('function');
+      expect(typeof AuthController.prototype.retiredRegister).toBe('function');
+      expect(typeof AuthController.prototype.retiredForgotPassword).toBe('function');
     });
   });
 });

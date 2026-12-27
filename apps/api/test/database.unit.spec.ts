@@ -36,7 +36,7 @@ describe('Database foundation unit tests', () => {
   it('loads all paired up/down SQL migrations with SHA-256 checksums', () => {
     const dir = path.resolve(__dirname, '../database/migrations');
     const migrations = loadMigrations(dir);
-    expect(migrations.map((m) => m.version)).toEqual(['001', '002', '003', '004', '005']);
+    expect(migrations.map((m) => m.version)).toEqual(['001', '002', '003', '004', '005', '006']);
     for (const m of migrations) {
       expect(m.checksumSha256).toMatch(/^[a-f0-9]{64}$/);
       expect(m.upSql.length).toBeGreaterThan(20);

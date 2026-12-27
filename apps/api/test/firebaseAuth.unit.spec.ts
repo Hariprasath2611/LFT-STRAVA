@@ -1,0 +1,166 @@
+jest.mock('firebase-admin/app', () => ({
+  getApps: () => [],
+  initializeApp: jest.fn(),
+  cert: jest.fn(),
+  applicationDefault: jest.fn(),
+}));
+jest.mock('firebase-admin/auth', () => ({
+  getAuth: jest.fn(),
+}));
+
+import { GoneException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import type { ExecutionContext } from '@nestjs/common';
+import { AuthController } from '../src/modules/auth/auth.controller';
+import { JwtAuthGuard } from '../src/modules/auth/guards/jwt-auth.guard';
+import type {
+  FirebaseTokenVerifier,
+  VerifiedFirebaseToken,
+} from '../src/modules/auth/services/firebase-admin.service';
+import type { FirebaseIdentityService } from '../src/modules/auth/services/firebase-identity.service';
+import type { AuthRepository } from '../src/modules/auth/repositories/auth.repository';
+import { validateApiEnv } from '../src/config/env';
+
+function makeExecutionContext(
+  headers: Record<string, string | undefined>,
+  isPublic = false,
+): { ctx: ExecutionContext; request: { headers: Record<string, string | undefined>; user?: unknown } } {
+  const request: { headers: Record<string, string | undefined>; user?: unknown } = { headers };
+  const ctx = {
+    getHandler: () => ({ isPublic }),
+    getClass: () => ({}),
+    switchToHttp: () => ({ getRequest: () => request }),
+  } as unknown as ExecutionContext;
+  return { ctx, request };
+}
+
+describe('Firebase Auth backend guard & retired endpoint unit tests', () => {
+  it('requires FIREBASE_PROJECT_ID in staging/production', () => {
+    expect(() =>
+      validateApiEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://u:p@127.0.0.1:5433/db',
+        FIREBASE_PROJECT_ID: '',
+      }),
+    ).toThrow(/FIREBASE_PROJECT_ID/);
+
+    const ok = validateApiEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://u:p@127.0.0.1:5433/db',
+      FIREBASE_PROJECT_ID: 'lft-strava-prod',
+    });
+    expect(ok.FIREBASE_CHECK_REVOKED).toBe(true);
+  });
+
+  it('accepts valid Firebase ID token, maps UID to internal user, and rejects missing/expired/revoked tokens', async () => {
+    const validClaims: VerifiedFirebaseToken = {
+      uid: 'fb-uid-123',
+      email: 'athlete@lft.test',
+      emailVerified: true,
+      displayName: 'LFT Athlete',
+      signInProvider: 'password',
+      audience: 'lft-strava-test',
+      issuer: 'https://securetoken.google.com/lft-strava-test',
+    };
+
+    const verifier: FirebaseTokenVerifier = {
+      isConfigured: () => true,
+      checkRevokedPolicy: () => true,
+      verifyIdToken: async (token: string) => {
+        if (token === 'valid.jwt.token') return validClaims;
+        if (token === 'expired.jwt.token') throw new UnauthorizedException('Authentication token has expired.');
+        if (token === 'revoked.jwt.token') throw new UnauthorizedException('Authentication token has been revoked.');
+        throw new UnauthorizedException('Invalid authentication token.');
+      },
+      revokeRefreshTokens: async () => undefined,
+      deleteFirebaseUser: async () => undefined,
+    };
+
+    const identityService = {
+      resolveOrProvisionUser: async () => ({
+        user: {
+          id: 'internal-uuid-1',
+          firebase_uid: 'fb-uid-123',
+          email: 'athlete@lft.test',
+          password_hash: null,
+          email_verified_at: new Date(),
+          role: 'user' as const,
+          status: 'active' as const,
+          display_name: 'LFT Athlete',
+          username: 'lft_athlete',
+          experience_level: 'new' as const,
+          created_at: new Date(),
+          updated_at: new Date(),
+        },
+        isNewUser: false,
+      }),
+    } as unknown as FirebaseIdentityService;
+
+    const reflector = {
+      getAllAndOverride: () => false,
+    } as unknown as Reflector;
+
+    const guard = new JwtAuthGuard(reflector, verifier, identityService);
+
+    // Missing token -> 401
+    await expect(guard.canActivate(makeExecutionContext({}).ctx)).rejects.toThrow(
+      UnauthorizedException,
+    );
+
+    // Expired token -> 401
+    await expect(
+      guard.canActivate(makeExecutionContext({ authorization: 'Bearer expired.jwt.token' }).ctx),
+    ).rejects.toThrow(/expired/i);
+
+    // Revoked token -> 401
+    await expect(
+      guard.canActivate(makeExecutionContext({ authorization: 'Bearer revoked.jwt.token' }).ctx),
+    ).rejects.toThrow(/revoked/i);
+
+    // Wrong/invalid token -> 401
+    await expect(
+      guard.canActivate(makeExecutionContext({ authorization: 'Bearer bad.jwt.token' }).ctx),
+    ).rejects.toThrow(UnauthorizedException);
+
+    // Valid token -> maps internal users.id UUID
+    const { ctx, request } = makeExecutionContext({ authorization: 'Bearer valid.jwt.token' });
+    expect(await guard.canActivate(ctx)).toBe(true);
+    expect(request.user).toMatchObject({
+      id: 'internal-uuid-1',
+      firebaseUid: 'fb-uid-123',
+      role: 'user',
+      emailVerified: true,
+    });
+  });
+
+  it('retires legacy custom password/JWT endpoints with 410 Gone and reports Firebase provider status', () => {
+    const verifier: FirebaseTokenVerifier = {
+      isConfigured: () => false,
+      checkRevokedPolicy: () => true,
+      verifyIdToken: async () => {
+        throw new UnauthorizedException();
+      },
+      revokeRefreshTokens: async () => undefined,
+      deleteFirebaseUser: async () => undefined,
+    };
+    const controller = new AuthController(verifier, {} as AuthRepository);
+    expect(controller.getProviders()).toEqual({
+      provider: 'firebase',
+      firebaseConfigured: false,
+      emailPasswordEnabled: true,
+      googleConfigured: false,
+      appleConfigured: false,
+    });
+
+    expect(() => controller.retiredRegister()).toThrow(GoneException);
+    expect(() => controller.retiredLogin()).toThrow(GoneException);
+    expect(() => controller.retiredOAuth()).toThrow(GoneException);
+    expect(() => controller.retiredRefresh()).toThrow(GoneException);
+    expect(() => controller.retiredResetPassword()).toThrow(GoneException);
+    expect(() => controller.retiredChangePassword()).toThrow(GoneException);
+
+    // Keep unused import sanity check
+    expect(ConfigService).toBeDefined();
+  });
+});
