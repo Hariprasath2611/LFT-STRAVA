@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import {
   Button,
   Icon,
@@ -19,6 +19,9 @@ import {
 import { useActivityData } from '../../activity/ActivityDataContext';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const HERO_RUNNER_IMAGE = require('../../../../assets/hero-runner.png');
 
 export interface HomeScreenProps {
   onOpenNotifications: () => void;
@@ -58,7 +61,7 @@ function OverviewRow({
       style={({ pressed }) => [styles.overviewRow, pressed && styles.overviewRowPressed]}
     >
       <View style={styles.overviewIconWrap}>
-        <Icon active color={colors.brandPrimary} name={icon} size={iconSizes.lg} />
+        <Icon active color={colors.brandPrimary} name={icon} size={22} />
       </View>
       <View style={styles.overviewText}>
         <Text style={styles.overviewTitle}>{title}</Text>
@@ -66,18 +69,20 @@ function OverviewRow({
           {subtitle}
         </Text>
       </View>
-      <Icon color={colors.textSecondary} name="chevronRight" size={iconSizes.md} />
+      <Icon color={colors.textSecondary} name="chevronRight" size={18} />
     </Pressable>
   );
 }
 
 /**
- * Approved Home Dashboard reference layout:
- * - Compact LFT-STRAVA wordmark + small settings control.
- * - Two-line condensed italic greeting (exact wording preserved, zero truncation).
- * - Green weekly distance card with tabular KM display, workout count, and runner visual.
- * - Two compact metric cards (Active time / Workouts), outlined green Start activity CTA,
- *   and single grouped Overview section. Zero fabricated stats or step counts.
+ * Compact Home Dashboard matching the approved LFT-STRAVA visual reference:
+ * - Compact LFT-STRAVA wordmark + Settings gear.
+ * - Controlled two-line italic condensed greeting (exact wording preserved).
+ * - #39E66B weekly distance hero card with tabular KM metric, workout count, and bundled runner silhouette.
+ * - Two compact side-by-side metric cards (Active time / Workouts).
+ * - Solid #39E66B Start activity button with dark text & play icon.
+ * - Unified compact Overview card with thin separators.
+ * - Zero fabricated stats or step counts.
  */
 export function HomeScreen({
   onOpenSettings,
@@ -102,6 +107,7 @@ export function HomeScreen({
 
   return (
     <ScreenContainer
+      contentStyle={styles.scrollContent}
       motif="none"
       reduceMotion={reduceMotion}
       refreshControl={
@@ -127,16 +133,16 @@ export function HomeScreen({
           style={({ pressed }) => [styles.settingsBtn, pressed && styles.pressed]}
           testID="home-settings-btn"
         >
-          <Icon color={colors.textPrimary} name="settings" size={19} />
+          <Icon color={colors.textPrimary} name="settings" size={18} />
         </Pressable>
       </View>
 
-      {/* Two-Line Condensed Display Greeting — exact wording preserved */}
+      {/* Controlled Two-Line Condensed Italic Greeting */}
       <View style={styles.greetingBlock}>
         <Text style={styles.greetingLead}>{getGreeting()},</Text>
         <Text
           adjustsFontSizeToFit
-          minimumFontScale={0.8}
+          minimumFontScale={0.82}
           numberOfLines={1}
           style={styles.greetingName}
         >
@@ -146,7 +152,7 @@ export function HomeScreen({
 
       {showOfflineBanner ? <OfflineBanner /> : null}
 
-      {/* Hero Green Weekly Distance Card — exact KM display + dynamic runner visual */}
+      {/* Hero Green Weekly Distance Card with Bundled Runner Silhouette */}
       <View style={styles.heroCard} testID="home-hero-card">
         <View style={styles.heroLeft}>
           <Text style={styles.heroEyebrow}>THIS WEEK</Text>
@@ -164,46 +170,44 @@ export function HomeScreen({
         <View style={styles.heroDivider} />
 
         <View style={styles.heroVisual}>
-          <View style={styles.speedLines}>
-            <View style={[styles.speedLine, { width: 34, opacity: 0.24 }]} />
-            <View style={[styles.speedLine, { width: 48, opacity: 0.18, marginLeft: -6 }]} />
-            <View style={[styles.speedLine, { width: 38, opacity: 0.22 }]} />
-            <View style={[styles.speedLine, { width: 26, opacity: 0.16, marginLeft: 8 }]} />
-          </View>
-          <View style={styles.runnerWrap}>
-            <Icon color={colors.textInverse} name="running" size={92} />
-          </View>
+          <Image
+            accessibilityIgnoresInvertColors
+            resizeMode="contain"
+            source={HERO_RUNNER_IMAGE}
+            style={styles.runnerImage}
+          />
         </View>
       </View>
 
-      {/* Two Compact Metric Cards */}
+      {/* Two Compact Side-by-Side Metric Cards */}
       <View style={styles.metricRow}>
         <View style={styles.metricCard}>
           <View style={styles.metricLabelRow}>
-            <Icon color={colors.brandPrimary} name="clock" size={iconSizes.sm} />
+            <Icon color={colors.brandPrimary} name="clock" size={iconSizes.xs + 1} />
             <Text style={styles.metricLabel}>Active time</Text>
           </View>
           <Text style={styles.metricValue}>—</Text>
         </View>
         <View style={styles.metricCard}>
           <View style={styles.metricLabelRow}>
-            <Icon color={colors.brandPrimary} name="activity" size={iconSizes.sm} />
+            <Icon color={colors.brandPrimary} name="activity" size={iconSizes.xs + 1} />
             <Text style={styles.metricLabel}>Workouts</Text>
           </View>
           <Text style={styles.metricValue}>{completedActivities.length}</Text>
         </View>
       </View>
 
-      {/* Outlined Green Start Activity CTA */}
+      {/* Solid Athletic-Green Start Activity Button */}
       <Button
         label="Start activity"
         leadingIcon="play"
         onPress={onOpenActivity}
+        style={styles.startButton}
         testID="home-quick-start"
-        variant="secondaryOutline"
+        variant="primary"
       />
 
-      {/* Overview Section */}
+      {/* Compact Overview Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Overview</Text>
         <View style={styles.overviewCard}>
@@ -241,23 +245,30 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
+  scrollContent: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
+    gap: 10,
+  },
   brandBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 40,
-    paddingTop: spacing.xs,
+    minHeight: 36,
   },
   wordmark: {
-    ...typography.wordmark,
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 17,
+    lineHeight: 20,
+    letterSpacing: 0.4,
     color: colors.textPrimary,
   },
   wordmarkAccent: {
     color: colors.brandPrimary,
   },
   settingsBtn: {
-    width: componentDimensions.avatarSm,
-    height: componentDimensions.avatarSm,
+    width: 34,
+    height: 34,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
@@ -269,26 +280,32 @@ const styles = StyleSheet.create({
     opacity: 0.78,
   },
   greetingBlock: {
-    marginTop: spacing.xs,
+    marginTop: 2,
     marginBottom: 2,
   },
   greetingLead: {
-    ...typography.greetingLead,
+    fontFamily: fontFamilies.displayRegularItalic,
+    fontSize: 24,
+    lineHeight: 27,
+    letterSpacing: -0.2,
     color: colors.textPrimary,
   },
   greetingName: {
-    ...typography.greetingName,
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 27,
+    lineHeight: 30,
+    letterSpacing: -0.2,
     color: colors.textPrimary,
   },
   heroCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.brandPrimary,
-    borderRadius: radii.heroCard,
-    paddingVertical: spacing.lg,
-    paddingLeft: spacing.lg + 2,
-    paddingRight: spacing.sm,
-    minHeight: 136,
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingLeft: 16,
+    paddingRight: 10,
+    minHeight: 124,
     overflow: 'hidden',
   },
   heroLeft: {
@@ -296,7 +313,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroEyebrow: {
-    ...typography.eyebrow,
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 12,
+    lineHeight: 15,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
     color: colors.textInverse,
   },
   heroMetricRow: {
@@ -306,47 +327,42 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   heroValue: {
-    ...typography.heroMetric,
+    fontFamily: fontFamilies.displayBlackItalic,
+    fontSize: 46,
+    lineHeight: 49,
+    letterSpacing: -0.8,
+    fontVariant: ['tabular-nums'],
     color: colors.textInverse,
   },
   heroUnit: {
-    ...typography.heroUnit,
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 20,
+    lineHeight: 24,
+    letterSpacing: 0.2,
     color: colors.textInverse,
   },
   heroCount: {
     fontFamily: fontFamilies.bodySemiBold,
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 12,
+    lineHeight: 16,
     color: colors.textInverse,
     marginTop: 2,
   },
   heroDivider: {
-    width: 1.5,
-    height: 78,
-    backgroundColor: 'rgba(8, 11, 9, 0.22)',
-    marginHorizontal: spacing.sm,
+    width: 1,
+    height: 70,
+    backgroundColor: 'rgba(8, 11, 9, 0.2)',
+    marginHorizontal: 10,
   },
   heroVisual: {
     flex: 1,
-    height: 100,
-    flexDirection: 'row',
+    height: 104,
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
-  },
-  speedLines: {
-    position: 'absolute',
-    left: 0,
-    gap: 10,
     justifyContent: 'center',
   },
-  speedLine: {
-    height: 2.5,
-    borderRadius: 2,
-    backgroundColor: colors.textInverse,
-  },
-  runnerWrap: {
-    marginRight: -6,
+  runnerImage: {
+    width: '100%',
+    height: 104,
   },
   metricRow: {
     flexDirection: 'row',
@@ -357,30 +373,42 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceCard,
     borderWidth: componentDimensions.cardBorderWidth,
     borderColor: colors.borderSubtle,
-    borderRadius: radii.card,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md + 2,
-    gap: spacing.sm,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 5,
   },
   metricLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   metricLabel: {
-    ...typography.caption,
+    fontFamily: fontFamilies.bodyMedium,
+    fontSize: 12,
+    lineHeight: 16,
     color: colors.textSecondary,
   },
   metricValue: {
-    ...typography.statValue,
+    fontFamily: fontFamilies.bodyBold,
+    fontSize: 21,
+    lineHeight: 25,
+    fontVariant: ['tabular-nums'],
     color: colors.textPrimary,
   },
+  startButton: {
+    minHeight: 46,
+    borderRadius: 13,
+    marginTop: 2,
+  },
   section: {
-    gap: spacing.sm,
-    marginTop: spacing.xs,
+    gap: 8,
+    marginTop: 4,
   },
   sectionTitle: {
-    ...typography.sectionTitle,
+    fontFamily: fontFamilies.displayBold,
+    fontSize: 17,
+    lineHeight: 22,
     color: colors.textPrimary,
     paddingHorizontal: 2,
   },
@@ -388,39 +416,43 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceCard,
     borderWidth: componentDimensions.cardBorderWidth,
     borderColor: colors.borderSubtle,
-    borderRadius: radii.card,
+    borderRadius: 15,
     overflow: 'hidden',
   },
   overviewRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md + 2,
-    gap: spacing.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12,
   },
   overviewRowPressed: {
     backgroundColor: colors.surfaceElevated,
   },
   overviewIconWrap: {
-    width: 28,
+    width: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
   overviewText: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   overviewTitle: {
     ...typography.cardTitle,
+    fontSize: 14.5,
+    lineHeight: 19,
     color: colors.textPrimary,
   },
   overviewSubtitle: {
-    ...typography.label,
+    fontFamily: fontFamilies.bodyRegular,
+    fontSize: 12.5,
+    lineHeight: 17,
     color: colors.textSecondary,
   },
   rowDivider: {
     height: 1,
     backgroundColor: colors.borderSubtle,
-    marginHorizontal: spacing.lg,
+    marginHorizontal: 14,
   },
 });

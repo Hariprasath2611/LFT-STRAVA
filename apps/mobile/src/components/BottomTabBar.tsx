@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   colors,
-  componentDimensions,
   navigationStates,
   radii,
   spacing,
@@ -40,7 +39,7 @@ export interface BottomTabBarProps {
 
 export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const bottomPad = Math.max(insets.bottom, spacing.sm);
+  const bottomPad = Math.max(insets.bottom, 6);
 
   return (
     <View style={[styles.container, { paddingBottom: bottomPad }]}>
@@ -62,7 +61,7 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps): Rea
                 ]}
                 testID={`tab-${item.key}`}
               >
-                <Icon color={navigationStates.pillTint} name={item.icon} size={18} />
+                <Icon color={navigationStates.pillTint} name={item.icon} size={16} />
                 <Text style={styles.pillLabel}>{item.label}</Text>
               </Pressable>
             );
@@ -79,7 +78,7 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps): Rea
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
               testID={`tab-${item.key}`}
             >
-              <Icon active={isActive} color={tint} name={item.icon} size={22} />
+              <Icon active={isActive} color={tint} name={item.icon} size={19} />
               <Text
                 numberOfLines={1}
                 style={[styles.label, { color: tint }, isActive && styles.labelActive]}
@@ -100,26 +99,26 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgCanvas,
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle,
-    paddingTop: spacing.sm,
+    paddingTop: 6,
     paddingHorizontal: spacing.sm,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: componentDimensions.minTouchTarget,
+    minHeight: 40,
     gap: 2,
   },
   tab: {
     flex: 1,
-    minHeight: componentDimensions.minTouchTarget,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
   pillTab: {
-    flex: 1.1,
-    height: componentDimensions.recordPillHeight,
+    flex: 1.08,
+    height: 36,
     borderRadius: radii.pill,
     backgroundColor: colors.brandPrimary,
     flexDirection: 'row',
@@ -134,11 +133,14 @@ const styles = StyleSheet.create({
   },
   pillLabel: {
     ...typography.navLabel,
+    fontSize: 11,
     fontFamily: 'IBMPlexSans_700Bold',
     color: colors.textInverse,
   },
   label: {
     ...typography.navLabel,
+    fontSize: 10.5,
+    lineHeight: 13,
   },
   labelActive: {
     fontFamily: 'IBMPlexSans_600SemiBold',
