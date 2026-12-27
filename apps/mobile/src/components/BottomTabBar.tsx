@@ -118,14 +118,14 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   pillTab: {
-    flex: 1.12,
+    flex: 1.1,
     height: componentDimensions.recordPillHeight,
     borderRadius: radii.pill,
     backgroundColor: colors.brandPrimary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: spacing.sm,
   },
   pillTabActive: {
@@ -134,14 +134,14 @@ const styles = StyleSheet.create({
   },
   pillLabel: {
     ...typography.navLabel,
+    fontFamily: 'IBMPlexSans_700Bold',
     color: colors.textInverse,
-    fontWeight: '700',
   },
   label: {
     ...typography.navLabel,
   },
   labelActive: {
-    fontWeight: '700',
+    fontFamily: 'IBMPlexSans_600SemiBold',
   },
   activeDot: {
     width: 4,

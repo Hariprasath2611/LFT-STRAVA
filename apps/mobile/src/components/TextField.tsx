@@ -116,6 +116,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   input: {
+    ...typography.body,
     flex: 1,
     color: colors.textPrimary,
     fontSize: 15,

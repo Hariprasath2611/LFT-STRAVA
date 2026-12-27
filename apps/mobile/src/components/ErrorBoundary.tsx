@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { logger } from '../services/logger';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, fontFamilies, radii, spacing, typography } from '../theme/tokens';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -52,32 +52,28 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   eyebrow: {
+    ...typography.eyebrow,
     color: colors.brandPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.5,
   },
   title: {
+    ...typography.screenTitle,
     color: colors.textPrimary,
-    fontSize: 28,
-    fontWeight: '800',
   },
   body: {
+    ...typography.body,
     color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
   },
   button: {
     marginTop: spacing.md,
     backgroundColor: colors.brandPrimary,
     borderRadius: radii.button,
-    height: 56,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonText: {
     color: colors.textInverse,
-    fontSize: 16,
-    fontWeight: '700',
+    fontFamily: fontFamilies.bodyBold,
+    fontSize: 15,
   },
 });

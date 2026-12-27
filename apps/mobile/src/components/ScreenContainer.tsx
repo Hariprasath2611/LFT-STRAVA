@@ -29,9 +29,8 @@ function AmbientMotif({ motif }: { motif: BackgroundMotif }): React.JSX.Element 
   if (motif === 'stripes') {
     return (
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <View style={[styles.stripe, { left: '52%', width: 42, opacity: 0.45 }]} />
-        <View style={[styles.stripe, { left: '68%', width: 10, opacity: 0.35 }]} />
-        <View style={[styles.stripe, { left: '78%', width: 26, opacity: 0.3 }]} />
+        <View style={[styles.stripe, { left: '56%', width: 32, opacity: 0.28 }]} />
+        <View style={[styles.stripe, { left: '72%', width: 8, opacity: 0.22 }]} />
       </View>
     );
   }
@@ -39,27 +38,20 @@ function AmbientMotif({ motif }: { motif: BackgroundMotif }): React.JSX.Element 
   if (motif === 'radar') {
     return (
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <View style={[styles.arc, { width: 260, height: 260, top: -90, right: -90 }]} />
-        <View style={[styles.arc, { width: 380, height: 380, top: -150, right: -150 }]} />
-        <View style={[styles.arc, { width: 500, height: 500, top: -210, right: -210 }]} />
+        <View style={[styles.arc, { width: 240, height: 240, top: -110, right: -110 }]} />
+        <View style={[styles.arc, { width: 360, height: 360, top: -170, right: -170 }]} />
       </View>
     );
   }
 
-  // Topographic subtle contour rings (Home, Explore, Profile, Settings)
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[styles.topoRing, { width: 280, height: 200, top: -70, right: -60 }]} />
-      <View style={[styles.topoRing, { width: 360, height: 260, top: -100, right: -90 }]} />
-      <View style={[styles.topoRing, { width: 460, height: 320, top: -130, right: -120 }]} />
-    </View>
-  );
+  // Minimal clean dark canvas — reference avoids distracting decorative shapes.
+  return null;
 }
 
 export function ScreenContainer({
   children,
   scroll = false,
-  motif = 'topo',
+  motif = 'none',
   reduceMotion = false,
   edges = ['top', 'left', 'right'],
   contentStyle,
@@ -115,13 +107,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(57, 230, 107, 0.14)',
-  },
-  topoRing: {
-    position: 'absolute',
-    borderRadius: 160,
-    borderWidth: 1,
-    borderColor: 'rgba(57, 230, 107, 0.12)',
-    transform: [{ rotate: '-12deg' }],
+    borderColor: 'rgba(57, 230, 107, 0.1)',
   },
 });

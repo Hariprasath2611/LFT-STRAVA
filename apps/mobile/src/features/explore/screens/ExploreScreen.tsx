@@ -24,7 +24,7 @@ export function ExploreScreen(): React.JSX.Element {
   const trimmedQuery = query.trim();
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll testID="screen-explore">
+    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-explore">
       <ScreenHeader
         subtitle="Search routes and athletes."
         title="Explore"

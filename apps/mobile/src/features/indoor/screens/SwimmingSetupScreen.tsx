@@ -50,7 +50,7 @@ export function SwimmingSetupScreen({
   }
 
   return (
-    <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-swim-setup">
+    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-swim-setup">
       <ScreenHeader
         eyebrow="Indoor"
         onBack={onBack}

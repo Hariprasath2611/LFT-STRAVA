@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, componentDimensions, radii } from '../theme/tokens';
+import { colors, componentDimensions, fontFamilies, radii } from '../theme/tokens';
 
 export interface AvatarProps {
   name: string;
@@ -82,6 +82,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   text: {
-    fontWeight: '800',
+    fontFamily: fontFamilies.displayBold,
   },
 });

@@ -41,6 +41,6 @@ const styles = StyleSheet.create({
   },
   text: {
     ...typography.caption,
-    fontWeight: '600',
+    fontFamily: 'IBMPlexSans_600SemiBold',
   },
 });

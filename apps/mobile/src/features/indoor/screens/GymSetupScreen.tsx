@@ -28,7 +28,7 @@ export function GymSetupScreen({ onBack, onStarted }: GymSetupScreenProps): Reac
   }
 
   return (
-    <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-gym-setup">
+    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-gym-setup">
       <ScreenHeader
         eyebrow="Indoor"
         onBack={onBack}

@@ -13,6 +13,7 @@ import {
 import {
   colors,
   componentDimensions,
+  fontFamilies,
   iconSizes,
   radii,
   spacing,
@@ -78,7 +79,7 @@ export function ProfileScreen({
   const username = user?.username ?? 'athlete';
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll testID="screen-profile">
+    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-profile">
       <ScreenHeader
         rightSlot={
           <Pressable
@@ -230,8 +231,8 @@ const styles = StyleSheet.create({
   },
   verifyText: {
     ...typography.label,
+    fontFamily: fontFamilies.bodySemiBold,
     color: colors.brandPrimary,
-    fontWeight: '600',
   },
   pressed: {
     opacity: 0.78,

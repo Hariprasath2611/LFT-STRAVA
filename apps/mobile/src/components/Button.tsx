@@ -50,7 +50,7 @@ export function Button({
       ? colors.textInverse
       : variant === 'destructive'
         ? colors.statusError
-        : variant === 'ghost'
+        : variant === 'ghost' || variant === 'secondaryOutline'
           ? colors.brandPrimary
           : colors.textPrimary;
 
@@ -101,7 +101,7 @@ const variantStyles: Record<ButtonVariant, ViewStyle> = {
   },
   secondaryOutline: {
     backgroundColor: 'transparent',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.brandPrimary,
   },
   destructive: {

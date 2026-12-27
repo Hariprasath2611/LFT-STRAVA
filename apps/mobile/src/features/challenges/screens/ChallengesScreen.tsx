@@ -24,7 +24,7 @@ export function ChallengesScreen({ onOpenGoals }: ChallengesScreenProps): React.
   const [segment, setSegment] = useState<ChallengeSegment>('active');
 
   return (
-    <ScreenContainer motif="radar" reduceMotion={reduceMotion} scroll testID="screen-challenges">
+    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-challenges">
       <ScreenHeader
         subtitle="Weekly and monthly community targets."
         title="Challenges"

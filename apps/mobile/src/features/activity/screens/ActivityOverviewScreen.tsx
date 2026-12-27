@@ -18,6 +18,7 @@ import {
 import {
   colors,
   componentDimensions,
+  fontFamilies,
   iconSizes,
   radii,
   spacing,
@@ -146,7 +147,7 @@ export function ActivityOverviewScreen({
       : 'Pick a sport to begin';
 
   return (
-    <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-activity">
+    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-activity">
       <ScreenHeader
         rightSlot={
           <Button
@@ -324,8 +325,10 @@ const styles = StyleSheet.create({
   },
   tileTitle: {
     ...typography.cardTitle,
+    fontFamily: fontFamilies.displayBold,
+    fontSize: 17,
+    lineHeight: 21,
     color: colors.textPrimary,
-    fontWeight: '700',
   },
   tileTitleSelected: {
     color: colors.textInverse,
@@ -346,8 +349,8 @@ const styles = StyleSheet.create({
   },
   tileMeta: {
     ...typography.caption,
+    fontFamily: fontFamilies.bodySemiBold,
     color: colors.textSecondary,
-    fontWeight: '600',
   },
   tileMetaSelected: {
     color: colors.textInverse,
