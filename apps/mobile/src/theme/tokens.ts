@@ -3,7 +3,8 @@ import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 /**
  * LFT-STRAVA Design System Tokens
  * Brand Identity: Obsidian Black (#080B09) + Athletic Green (#39E66B).
- * Derived from planning/DESIGN_SYSTEM_SPEC.md with refined contrast, hierarchy, and readability.
+ * Typography: Roboto Condensed (Editorial Sport display) + IBM Plex Sans (Technical Athletic body/KPIs).
+ * Note: Do NOT mix fontWeight/fontStyle with custom Android fontFamily names to prevent faux-bolding.
  */
 export const colors = {
   // Core Brand & Surfaces
@@ -11,20 +12,21 @@ export const colors = {
   bgMotifStripe: '#0B1A0F',
   brandPrimary: '#39E66B',
   brandPressed: '#2BC858',
+  brandDeep: '#1AC64F',
   brandTint: 'rgba(57, 230, 107, 0.12)',
   brandBorder: 'rgba(57, 230, 107, 0.35)',
   surfaceCard: '#151C17',
   surfaceElevated: '#1A231C',
-  surfaceInput: '#161D18',
+  surfaceInput: '#151C17',
   surfaceButtonSecondary: '#171F19',
   surfaceOverlay: 'rgba(8, 11, 9, 0.84)',
   borderSubtle: '#28332B',
-  borderStrong: '#36453A',
+  borderStrong: '#344238',
   trackOnPrimary: '#22813F',
 
   // Text
   textPrimary: '#FFFFFF',
-  textSecondary: '#A0AAA3',
+  textSecondary: '#9BA69E',
   textInverse: '#080B09',
   textDisabled: '#5E6A62',
 
@@ -39,20 +41,32 @@ export const colors = {
   statusInfoTint: 'rgba(93, 169, 255, 0.12)',
 } as const;
 
+export const fontFamilies = {
+  displayRegularItalic: 'RobotoCondensed_400Regular_Italic',
+  displayBold: 'RobotoCondensed_700Bold',
+  displayBoldItalic: 'RobotoCondensed_700Bold_Italic',
+  displayBlackItalic: 'RobotoCondensed_800ExtraBold_Italic',
+  bodyRegular: 'IBMPlexSans_400Regular',
+  bodyMedium: 'IBMPlexSans_500Medium',
+  bodySemiBold: 'IBMPlexSans_600SemiBold',
+  bodyBold: 'IBMPlexSans_700Bold',
+} as const;
+
 export const spacing = {
   xs: 4,
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 24,
-  xxl: 32,
-  xxxl: 40,
+  xl: 22,
+  xxl: 30,
+  xxxl: 38,
 } as const;
 
 export const radii = {
   sm: 8,
   input: 12,
   card: 16,
+  heroCard: 20,
   button: 14,
   pill: 999,
 } as const;
@@ -67,25 +81,25 @@ export const iconSizes = {
 } as const;
 
 export const componentDimensions = {
-  buttonHeight: 54,
-  buttonCompactHeight: 44,
-  inputHeight: 52,
-  headerHeight: 52,
-  bottomTabBarHeight: 64,
-  recordPillHeight: 40,
-  minTouchTarget: 48,
+  buttonHeight: 50,
+  buttonCompactHeight: 42,
+  inputHeight: 48,
+  headerHeight: 48,
+  bottomTabBarHeight: 62,
+  recordPillHeight: 38,
+  minTouchTarget: 44,
   avatarSm: 36,
-  avatarMd: 44,
-  avatarLg: 68,
-  iconBadgeSm: 36,
-  iconBadgeMd: 42,
-  iconBadgeLg: 48,
-  progressBarHeight: 8,
+  avatarMd: 42,
+  avatarLg: 64,
+  iconBadgeSm: 34,
+  iconBadgeMd: 40,
+  iconBadgeLg: 44,
+  progressBarHeight: 6,
   cardBorderWidth: 1,
   screenPaddingX: spacing.lg,
   cardStackGap: spacing.md,
   sectionGap: spacing.lg,
-  gridGutter: spacing.sm,
+  gridGutter: 10,
 } as const;
 
 export const navigationStates = {
@@ -101,113 +115,136 @@ export const elevation: Record<'none' | 'card' | 'floating', ViewStyle> = {
     ios: {
       shadowColor: '#000000',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.22,
-      shadowRadius: 6,
+      shadowOpacity: 0.2,
+      shadowRadius: 5,
     },
-    android: { elevation: 2 },
+    android: { elevation: 1 },
     default: {},
   }),
   floating: Platform.select<ViewStyle>({
     ios: {
       shadowColor: '#000000',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.38,
-      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 5 },
+      shadowOpacity: 0.34,
+      shadowRadius: 10,
     },
-    android: { elevation: 6 },
+    android: { elevation: 4 },
     default: {},
   }),
 };
 
 /**
- * Typography scale using crisp platform sans-serif with athletic italic display headings
- * and tabular numerals on all live/KPI metrics. Secondary labels stay ≥ 12pt for legibility.
+ * Typography scale:
+ * - Editorial Sport (Roboto Condensed) for brand wordmark, greeting, screen/section titles, hero KPI.
+ * - Technical Athletic (IBM Plex Sans) for body copy, labels, buttons, nav, and tabular metrics.
  */
 export const typography: Record<string, TextStyle> = {
+  wordmark: {
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 18,
+    lineHeight: 22,
+    letterSpacing: 0.4,
+  },
   heroMetric: {
-    fontSize: 48,
-    lineHeight: 52,
-    fontWeight: '900',
-    fontStyle: 'italic',
-    letterSpacing: -1.1,
+    fontFamily: fontFamilies.displayBlackItalic,
+    fontSize: 52,
+    lineHeight: 54,
+    letterSpacing: -0.8,
     fontVariant: ['tabular-nums'],
   },
-  heroTagline: {
-    fontSize: 30,
-    lineHeight: 35,
-    fontWeight: '800',
-    fontStyle: 'italic',
-    letterSpacing: -0.5,
+  heroUnit: {
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 22,
+    lineHeight: 26,
+    letterSpacing: 0.2,
   },
-  screenTitle: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontWeight: '700',
+  heroTagline: {
+    fontFamily: fontFamilies.displayBlackItalic,
+    fontSize: 30,
+    lineHeight: 34,
     letterSpacing: -0.4,
   },
-  greeting: {
-    fontSize: 21,
-    lineHeight: 26,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    lineHeight: 23,
-    fontWeight: '700',
+  greetingLead: {
+    fontFamily: fontFamilies.displayRegularItalic,
+    fontSize: 29,
+    lineHeight: 33,
     letterSpacing: -0.2,
   },
+  greetingName: {
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 31,
+    lineHeight: 35,
+    letterSpacing: -0.2,
+  },
+  screenTitle: {
+    fontFamily: fontFamilies.displayBold,
+    fontSize: 26,
+    lineHeight: 30,
+    letterSpacing: -0.2,
+  },
+  greeting: {
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 26,
+    lineHeight: 30,
+    letterSpacing: -0.2,
+  },
+  sectionTitle: {
+    fontFamily: fontFamilies.displayBold,
+    fontSize: 19,
+    lineHeight: 24,
+    letterSpacing: 0,
+  },
   statValue: {
+    fontFamily: fontFamilies.bodyBold,
     fontSize: 22,
     lineHeight: 27,
-    fontWeight: '800',
-    fontStyle: 'italic',
     letterSpacing: -0.3,
     fontVariant: ['tabular-nums'],
   },
   eyebrow: {
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '700',
-    letterSpacing: 1.3,
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 13,
+    lineHeight: 16,
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
   cardTitle: {
+    fontFamily: fontFamilies.bodySemiBold,
     fontSize: 15,
-    lineHeight: 21,
-    fontWeight: '600',
+    lineHeight: 20,
     letterSpacing: -0.1,
   },
   buttonLabel: {
+    fontFamily: fontFamilies.bodySemiBold,
     fontSize: 15,
     lineHeight: 19,
-    fontWeight: '700',
     letterSpacing: 0.1,
   },
   body: {
+    fontFamily: fontFamilies.bodyRegular,
     fontSize: 14,
-    lineHeight: 21,
-    fontWeight: '400',
+    lineHeight: 20,
   },
   label: {
+    fontFamily: fontFamilies.bodyMedium,
     fontSize: 13,
-    lineHeight: 19,
-    fontWeight: '500',
+    lineHeight: 18,
   },
   caption: {
+    fontFamily: fontFamilies.bodyMedium,
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '500',
   },
   navLabel: {
+    fontFamily: fontFamilies.bodyMedium,
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '600',
   },
 };
 
 export const theme = {
   colors,
+  fontFamilies,
   spacing,
   radii,
   iconSizes,
