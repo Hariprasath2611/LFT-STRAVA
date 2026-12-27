@@ -20,8 +20,88 @@ export interface SqliteExecutor {
   runAsync(sql: string, params?: readonly SqliteBindValue[]): Promise<SqliteRunResult>;
   getFirstAsync<T>(sql: string, params?: readonly SqliteBindValue[]): Promise<T | null>;
   getAllAsync<T>(sql: string, params?: readonly SqliteBindValue[]): Promise<T[]>;
-  withTransactionAsync<T>(fn: () => Promise<T>): Promise<T>;
+  withTransactionAsync<T>(fn: (tx: SqliteExecutor) => Promise<T>): Promise<T>;
   closeAsync(): Promise<void>;
+}
+
+/**
+ * Serializes top-level transactions on a single SQLite connection with a FIFO async mutex
+ * and provides SQLite SAVEPOINT support strictly on the scoped `tx` executor passed into `fn`.
+ *
+ * Why this is required for expo-sqlite:
+ * `expo-sqlite`'s `db.withTransactionAsync` executes raw `BEGIN` / `COMMIT` / `ROLLBACK`
+ * without a mutex or savepoint tracking. Any overlapping or nested call throws
+ * `cannot start a transaction within a transaction`.
+ */
+export function wrapWithSerializedTransactions(raw: {
+  execAsync(sql: string): Promise<void>;
+  runAsync(sql: string, params?: readonly SqliteBindValue[]): Promise<SqliteRunResult>;
+  getFirstAsync<T>(sql: string, params?: readonly SqliteBindValue[]): Promise<T | null>;
+  getAllAsync<T>(sql: string, params?: readonly SqliteBindValue[]): Promise<T[]>;
+  closeAsync(): Promise<void>;
+}): SqliteExecutor {
+  let txQueue: Promise<void> = Promise.resolve();
+  let savepointCounter = 0;
+
+  function makeScopedExecutor(depth: number): SqliteExecutor {
+    return {
+      execAsync: (sql) => raw.execAsync(sql),
+      runAsync: (sql, params) => raw.runAsync(sql, params),
+      getFirstAsync: (sql, params) => raw.getFirstAsync(sql, params),
+      getAllAsync: (sql, params) => raw.getAllAsync(sql, params),
+      async withTransactionAsync<T>(fn: (innerTx: SqliteExecutor) => Promise<T>): Promise<T> {
+        savepointCounter += 1;
+        const spName = `lft_sp_${depth}_${savepointCounter}`;
+        await raw.execAsync(`SAVEPOINT ${spName}`);
+        try {
+          const result = await fn(makeScopedExecutor(depth + 1));
+          await raw.execAsync(`RELEASE SAVEPOINT ${spName}`);
+          return result;
+        } catch (error) {
+          try {
+            await raw.execAsync(`ROLLBACK TO SAVEPOINT ${spName}; RELEASE SAVEPOINT ${spName}`);
+          } catch {
+            // Preserve the original error if SQLite already rolled back the savepoint.
+          }
+          throw error;
+        }
+      },
+      closeAsync: () => raw.closeAsync(),
+    };
+  }
+
+  return {
+    execAsync: (sql) => raw.execAsync(sql),
+    runAsync: (sql, params) => raw.runAsync(sql, params),
+    getFirstAsync: (sql, params) => raw.getFirstAsync(sql, params),
+    getAllAsync: (sql, params) => raw.getAllAsync(sql, params),
+    withTransactionAsync<T>(fn: (tx: SqliteExecutor) => Promise<T>): Promise<T> {
+      const run = async (): Promise<T> => {
+        await raw.execAsync('BEGIN');
+        try {
+          const result = await fn(makeScopedExecutor(1));
+          await raw.execAsync('COMMIT');
+          return result;
+        } catch (error) {
+          try {
+            await raw.execAsync('ROLLBACK');
+          } catch {
+            // SQLite may already have rolled back; preserve original error.
+          }
+          throw error;
+        }
+      };
+
+      // Chain onto txQueue so concurrent top-level callers wait cleanly instead of firing nested BEGIN.
+      const resultPromise = txQueue.then(run, run);
+      txQueue = resultPromise.then(
+        () => undefined,
+        () => undefined,
+      );
+      return resultPromise;
+    },
+    closeAsync: () => raw.closeAsync(),
+  };
 }
 
 export interface SqliteMigration {
@@ -84,7 +164,7 @@ export async function getSqliteMigrationVersion(db: SqliteExecutor): Promise<num
 }
 
 export function createExpoSqliteAdapter(db: SQLite.SQLiteDatabase): SqliteExecutor {
-  return {
+  return wrapWithSerializedTransactions({
     execAsync: (sql) => db.execAsync(sql),
     async runAsync(sql, params = []) {
       const result = await db.runAsync(sql, [...params]);
@@ -95,15 +175,8 @@ export function createExpoSqliteAdapter(db: SQLite.SQLiteDatabase): SqliteExecut
     },
     getFirstAsync: (sql, params = []) => db.getFirstAsync(sql, [...params]),
     getAllAsync: (sql, params = []) => db.getAllAsync(sql, [...params]),
-    async withTransactionAsync<T>(fn: () => Promise<T>): Promise<T> {
-      let value!: T;
-      await db.withTransactionAsync(async () => {
-        value = await fn();
-      });
-      return value;
-    },
     closeAsync: () => db.closeAsync(),
-  };
+  });
 }
 
 export async function openLocalDatabase(

@@ -799,22 +799,25 @@ export class LocalActivityRepository {
     resetUploadCount: number;
   }> {
     const nowUtc = new Date().toISOString();
-    const resetResult = await this.db.runAsync(
-      `UPDATE sync_queue
-       SET state = 'pending', updated_at_utc = ?
-       WHERE user_id = ? AND state = 'uploading'`,
-      [nowUtc, userId],
-    );
-    await this.db.runAsync(
-      `UPDATE local_activities
-       SET sync_status = 'pending', updated_at_utc = ?
-       WHERE user_id = ? AND sync_status = 'uploading'`,
-      [nowUtc, userId],
-    );
+    const resetUploadCount = await this.db.withTransactionAsync(async (tx) => {
+      const resetResult = await tx.runAsync(
+        `UPDATE sync_queue
+         SET state = 'pending', updated_at_utc = ?
+         WHERE user_id = ? AND state = 'uploading'`,
+        [nowUtc, userId],
+      );
+      await tx.runAsync(
+        `UPDATE local_activities
+         SET sync_status = 'pending', updated_at_utc = ?
+         WHERE user_id = ? AND sync_status = 'uploading'`,
+        [nowUtc, userId],
+      );
+      return resetResult.changes;
+    });
     const interruptedSession = await this.getActiveSession(userId);
     return {
       interruptedSession,
-      resetUploadCount: resetResult.changes,
+      resetUploadCount,
     };
   }
 
