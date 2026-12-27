@@ -26,14 +26,14 @@ export function GoalsScreen({ onBack }: GoalsScreenProps): React.JSX.Element {
     <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
-        subtitle="Track weekly distance, duration, or activity consistency goals."
+        subtitle="Weekly distance, time, and consistency."
         title="Goals"
       />
 
       <EmptyState
-        description="No goals configured yet. Daily step goals are deferred until Health integration launches in v1.1."
+        description="Add a weekly target to keep your training on track."
         icon="target"
-        title="Set your first goal"
+        title="No goals yet"
       />
 
       {notice ? (
@@ -43,10 +43,9 @@ export function GoalsScreen({ onBack }: GoalsScreenProps): React.JSX.Element {
       ) : null}
 
       <Button
-        label="Add a goal"
-        onPress={() =>
-          setNotice('Goal creation API connects in a later milestone (application shell only).')
-        }
+        label="Add goal"
+        leadingIcon="plus"
+        onPress={() => setNotice('Goal creation is coming soon.')}
         variant="primary"
       />
     </ScreenContainer>

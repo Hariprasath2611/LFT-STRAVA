@@ -41,7 +41,7 @@ export function RegisterScreen({ navigation }: Props): React.JSX.Element {
               clearError();
               navigation.goBack();
             }}
-            subtitle="Every run, ride and rep in one place."
+            subtitle="Runs, rides, swims, and strength in one place."
             title="Create account"
           />
 
@@ -81,7 +81,7 @@ export function RegisterScreen({ navigation }: Props): React.JSX.Element {
 
             <TextField
               autoComplete="new-password"
-              helperText="Minimum 6 characters (stronger passwords recommended)."
+              helperText="At least 6 characters."
               isPassword
               label="Password"
               onChangeText={(val) => {
@@ -89,7 +89,7 @@ export function RegisterScreen({ navigation }: Props): React.JSX.Element {
                 if (validationError) setValidationError(null);
                 setPassword(val);
               }}
-              placeholder="Create a strong password"
+              placeholder="Choose a password"
               value={password}
             />
           </View>

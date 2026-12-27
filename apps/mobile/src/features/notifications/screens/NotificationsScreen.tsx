@@ -27,27 +27,31 @@ export function NotificationsScreen({ onBack }: NotificationsScreenProps): React
     <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
-        subtitle="Social alerts, goal reminders, and local sync status."
+        subtitle="Activity alerts and sync updates."
         title="Notifications"
       />
 
       <Card style={styles.syncCard}>
         <Badge
-          label="Offline sync queue"
-          tone={syncSummary.totalUnsynced > 0 ? 'warning' : 'neutral'}
+          label="Sync status"
+          tone={syncSummary.totalUnsynced > 0 ? 'warning' : 'brand'}
         />
         <Text style={styles.syncTitle}>
-          {syncSummary.totalUnsynced} {syncSummary.totalUnsynced === 1 ? 'activity' : 'activities'} pending upload
+          {syncSummary.totalUnsynced === 0
+            ? 'All workouts synced'
+            : `${syncSummary.totalUnsynced} ${syncSummary.totalUnsynced === 1 ? 'workout' : 'workouts'} waiting to upload`}
         </Text>
         <Text style={styles.syncSubtitle}>
-          Offline workout recordings will surface here when the sync queue is connected.
+          {syncSummary.totalUnsynced === 0
+            ? 'Everything saved on this device is up to date.'
+            : 'Saved offline and ready to sync when connected.'}
         </Text>
       </Card>
 
       <EmptyState
-        description="You're all caught up. In-app notification feeds arrive with the social and goals backend milestones."
+        description="You're all caught up."
         icon="bell"
-        title="No notifications yet"
+        title="No notifications"
       />
     </ScreenContainer>
   );

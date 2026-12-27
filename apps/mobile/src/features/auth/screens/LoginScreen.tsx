@@ -36,7 +36,7 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
         <View style={styles.content}>
           <ScreenHeader
             eyebrow="LFT-STRAVA"
-            subtitle="Sign in to track, review, and evolve."
+            subtitle="Pick up where you left off."
             title="Welcome back"
           />
 

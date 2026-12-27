@@ -104,22 +104,33 @@ export function ProfileScreen({
       </View>
 
       <Card onPress={onOpenGoals} style={styles.navCard}>
+        <View style={styles.navIconWrap}>
+          <Icon color={colors.brandPrimary} name="target" size={20} />
+        </View>
         <View style={styles.navText}>
-          <Text style={styles.navTitle}>Fitness goals</Text>
-          <Text style={styles.navSubtitle}>View and manage your training targets</Text>
+          <Text style={styles.navTitle}>Goals</Text>
+          <Text style={styles.navSubtitle}>Weekly distance and consistency</Text>
         </View>
         <Icon color={colors.textSecondary} name="chevronRight" size={20} />
       </Card>
 
       <Card onPress={onOpenActivityHistory} style={styles.navCard}>
+        <View style={styles.navIconWrap}>
+          <Icon color={colors.brandPrimary} name="history" size={20} />
+        </View>
         <View style={styles.navText}>
           <Text style={styles.navTitle}>Activity history</Text>
-          <Text style={styles.navSubtitle}>Chronological log across all 6 sports</Text>
+          <Text style={styles.navSubtitle}>All recorded workouts</Text>
         </View>
         <Icon color={colors.textSecondary} name="chevronRight" size={20} />
       </Card>
 
-      <Button label="Edit profile" onPress={onOpenEditProfile} variant="secondaryOutline" />
+      <Button
+        label="Edit profile"
+        leadingIcon="edit"
+        onPress={onOpenEditProfile}
+        variant="secondaryOutline"
+      />
     </ScreenContainer>
   );
 }
@@ -175,6 +186,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+  },
+  navIconWrap: {
+    width: componentDimensions.iconBadgeSm,
+    height: componentDimensions.iconBadgeSm,
+    borderRadius: radii.sm,
+    backgroundColor: colors.brandTint,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   navText: {
     flex: 1,

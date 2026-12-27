@@ -43,25 +43,26 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element
     <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
-        subtitle="Control visibility and server-side route masking defaults."
+        subtitle="Manage who sees your workouts and routes."
         title="Privacy"
       />
 
       <Card style={styles.infoCard}>
-        <Text style={styles.infoLabel}>Default activity visibility</Text>
+        <Text style={styles.infoLabel}>Default visibility</Text>
         <Text style={styles.infoValue}>Followers only</Text>
-        <Badge label="CONF-13 Default" tone="brand" />
+        <Badge label="Default" tone="brand" />
       </Card>
 
       <ToggleRow
-        description="Masks start and end coordinates from non-owners on the server."
-        label="Hide route start and end"
+        description="Hides where your outdoor routes begin and end."
+        icon="lock"
+        label="Hide start and end"
         onValueChange={setHideRouteStartEnd}
         value={hideRouteStartEnd}
       />
 
       <Card style={styles.radiusCard}>
-        <Text style={styles.infoLabel}>Route masking radius</Text>
+        <Text style={styles.infoLabel}>Masking radius</Text>
         <View style={styles.radiusRow}>
           {ROUTE_MASKING_RADII_METERS.map((radius) => (
             <Button
@@ -78,12 +79,14 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element
       </Card>
 
       <ToggleRow
+        icon="challenges"
         label="Show on leaderboards"
         onValueChange={setShowOnLeaderboards}
         value={showOnLeaderboards}
       />
 
       <ToggleRow
+        icon="profile"
         label="Public profile"
         onValueChange={setPublicProfile}
         value={publicProfile}
@@ -99,7 +102,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element
         label="Save privacy settings"
         onPress={() =>
           setNotice(
-            `Preview updated locally (${formatRadius(maskRadiusM)}). Server persistence connects with the Privacy API milestone.`,
+            `Saved on this device (${formatRadius(maskRadiusM)} radius). Cloud sync is coming soon.`,
           )
         }
         variant="primary"

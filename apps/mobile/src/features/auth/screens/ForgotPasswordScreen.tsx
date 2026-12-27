@@ -43,7 +43,7 @@ export function ForgotPasswordScreen({ navigation }: Props): React.JSX.Element {
               clearError();
               navigation.goBack();
             }}
-            subtitle="Enter your email to receive a short-lived, single-use reset link."
+            subtitle="We'll email you a link to reset your password."
             title="Reset password"
           />
 

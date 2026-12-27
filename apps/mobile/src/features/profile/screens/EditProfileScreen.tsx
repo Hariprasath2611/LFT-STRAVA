@@ -33,7 +33,7 @@ export function EditProfileScreen({ onBack }: EditProfileScreenProps): React.JSX
     <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
-        subtitle="Profile editing connects to the Users/Profiles API in a later milestone."
+        subtitle="Update how others see you."
         title="Edit profile"
       />
 
@@ -61,24 +61,24 @@ export function EditProfileScreen({ onBack }: EditProfileScreenProps): React.JSX
       />
 
       <TextField
-        helperText="Optional short athlete bio (max 500 chars)."
+        helperText="Optional, up to 500 characters."
         label="Bio"
         multiline
         onChangeText={setBio}
-        placeholder="Tell your training community about you"
+        placeholder="A line about how you train"
         value={bio}
       />
 
       <TextField
         editable={false}
-        helperText="Email changes require re-verification and are not enabled in this shell."
+        helperText="Email changes aren't available yet."
         label="Email"
         value={user?.email ?? ''}
       />
 
       {notice ? (
         <Card style={styles.noticeCard}>
-          <Badge label="Shell preview" tone="info" />
+          <Badge label="Not saved" tone="info" />
           <Text style={styles.noticeText}>{notice}</Text>
         </Card>
       ) : null}
@@ -86,7 +86,7 @@ export function EditProfileScreen({ onBack }: EditProfileScreenProps): React.JSX
       <Button
         label="Save changes"
         onPress={() =>
-          setNotice('Profile persistence API is not wired yet in Milestone 04 (no data saved).')
+          setNotice('Profile saving is coming soon. Changes were not saved.')
         }
         variant="primary"
       />

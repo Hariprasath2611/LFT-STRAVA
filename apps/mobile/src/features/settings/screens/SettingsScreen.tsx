@@ -10,7 +10,7 @@ import {
   ScreenHeader,
   ToggleRow,
 } from '../../../components';
-import { colors, spacing, typography } from '../../../theme/tokens';
+import { colors, componentDimensions, radii, spacing, typography } from '../../../theme/tokens';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 
@@ -57,47 +57,59 @@ export function SettingsScreen({
       <ScreenHeader onBack={onBack} title="Settings" />
 
       <Card onPress={onOpenEditProfile} style={styles.navRow}>
+        <View style={styles.navIconWrap}>
+          <Icon color={colors.brandPrimary} name="profile" size={20} />
+        </View>
         <View style={styles.navText}>
           <Text style={styles.navTitle}>Account</Text>
-          <Text style={styles.navSubtitle}>Profile details and email</Text>
+          <Text style={styles.navSubtitle}>Name, username, and email</Text>
         </View>
         <Icon color={colors.textSecondary} name="chevronRight" size={20} />
       </Card>
 
       <Card onPress={onOpenPrivacy} style={styles.navRow}>
+        <View style={styles.navIconWrap}>
+          <Icon color={colors.brandPrimary} name="shield" size={20} />
+        </View>
         <View style={styles.navText}>
           <Text style={styles.navTitle}>Privacy</Text>
-          <Text style={styles.navSubtitle}>Activity visibility and route masking</Text>
+          <Text style={styles.navSubtitle}>Visibility and route masking</Text>
         </View>
         <Icon color={colors.textSecondary} name="chevronRight" size={20} />
       </Card>
 
       <Card style={styles.navRow}>
+        <View style={styles.navIconWrap}>
+          <Icon color={colors.textSecondary} name="watch" size={20} />
+        </View>
         <View style={styles.navText}>
           <Text style={styles.navTitle}>Connected devices</Text>
-          <Text style={styles.navSubtitle}>Health sync & wearables</Text>
+          <Text style={styles.navSubtitle}>Health apps and wearables</Text>
         </View>
-        <Badge label="v1.1 / Phase 2+" tone="neutral" />
+        <Badge label="Coming soon" tone="neutral" />
       </Card>
 
-      <Text style={styles.sectionLabel}>Preferences (local shell preview)</Text>
+      <Text style={styles.sectionLabel}>Preferences</Text>
 
       <ToggleRow
-        description="Display distances in kilometres instead of miles."
+        description="Use kilometres instead of miles."
+        icon="speed"
         label="Kilometres"
         onValueChange={(next) => setDistanceUnit(next ? 'km' : 'mi')}
         value={distanceUnit === 'km'}
       />
 
       <ToggleRow
-        description="Goal reminders and social activity alerts."
+        description="Workout and goal alerts."
+        icon="bell"
         label="Notifications"
         onValueChange={setNotificationsEnabled}
         value={notificationsEnabled}
       />
 
       <ToggleRow
-        description="Disables ambient background motifs."
+        description="Turn off background graphics."
+        icon="eyeOff"
         label="Reduce motion"
         onValueChange={setReduceMotion}
         value={reduceMotion}
@@ -107,13 +119,14 @@ export function SettingsScreen({
         <Button
           disabled={isBusy}
           label="Log out"
+          leadingIcon="logout"
           onPress={() => setConfirmMode('logout')}
           testID="settings-logout-btn"
           variant="secondaryOutline"
         />
         <Button
           disabled={isBusy}
-          label="Log out from all devices"
+          label="Log out everywhere"
           onPress={() => setConfirmMode('logoutAll')}
           variant="destructive"
         />
@@ -125,8 +138,8 @@ export function SettingsScreen({
         loading={isBusy}
         message={
           confirmMode === 'logoutAll'
-            ? 'This revokes every active refresh session across all your devices.'
-            : 'Are you sure you want to sign out of this device?'
+            ? 'Sign out of every active device on your account?'
+            : 'Sign out of this device?'
         }
         onCancel={() => setConfirmMode('none')}
         onConfirm={() => void handleConfirmedLogout()}
@@ -143,6 +156,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+  },
+  navIconWrap: {
+    width: componentDimensions.iconBadgeSm,
+    height: componentDimensions.iconBadgeSm,
+    borderRadius: radii.sm,
+    backgroundColor: colors.bgCanvas,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   navText: {
     flex: 1,

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
-  Badge,
   Button,
   Card,
   EmptyState,
@@ -27,7 +26,7 @@ export function ExploreScreen(): React.JSX.Element {
   return (
     <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll testID="screen-explore">
       <ScreenHeader
-        subtitle="Discover curated routes and athletes."
+        subtitle="Routes and athletes near you."
         title="Explore"
       />
 
@@ -58,32 +57,32 @@ export function ExploreScreen(): React.JSX.Element {
       {segment === 'routes' ? (
         <>
           <Card style={styles.mapPlaceholder}>
-            <Badge label="Map SDK pending evaluation" tone="info" />
-            <Text style={styles.mapTitle}>Map preview</Text>
+            <Icon color={colors.textSecondary} name="routes" size={28} />
+            <Text style={styles.mapTitle}>Route maps coming soon</Text>
             <Text style={styles.mapSubtitle}>
-              Dark-styled vector route maps connect after the Map SDK evaluation (ADR-009).
+              Interactive maps will appear here once ready.
             </Text>
           </Card>
 
           <EmptyState
             description={
               query.trim()
-                ? `No curated routes match "${query.trim()}". Search API connects in a later milestone.`
-                : 'Curated local routes will appear here once the Explore API is implemented.'
+                ? `No routes match "${query.trim()}".`
+                : 'Curated routes will show up here soon.'
             }
             icon="explore"
-            title="No routes loaded yet"
+            title="No routes yet"
           />
         </>
       ) : (
         <EmptyState
           description={
             query.trim()
-              ? `No athletes match "${query.trim()}". People discovery API connects in a later milestone.`
-              : 'Athlete search and following will connect once the Social API is implemented.'
+              ? `No athletes match "${query.trim()}".`
+              : 'Find and follow athletes once discovery goes live.'
           }
           icon="profile"
-          title="People discovery shell"
+          title="No athletes yet"
         />
       )}
     </ScreenContainer>

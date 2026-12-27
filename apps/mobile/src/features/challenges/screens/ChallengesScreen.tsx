@@ -22,7 +22,7 @@ export function ChallengesScreen(): React.JSX.Element {
   return (
     <ScreenContainer motif="radar" reduceMotion={reduceMotion} scroll testID="screen-challenges">
       <ScreenHeader
-        subtitle="Basic challenges launch in v1.0; advanced leaderboards follow in v1.1."
+        subtitle="Stay consistent with weekly and monthly targets."
         title="Challenges"
       />
 
@@ -46,11 +46,11 @@ export function ChallengesScreen(): React.JSX.Element {
       <EmptyState
         description={
           segment === 'active'
-            ? 'You have not joined any challenges yet. The challenges engine connects in a later milestone.'
-            : 'Open community challenges will appear here once the Challenges API is enabled.'
+            ? "You haven't joined any challenges yet."
+            : 'Community challenges will be listed here soon.'
         }
         icon="challenges"
-        title={segment === 'active' ? 'No active challenges' : 'Challenge catalog coming soon'}
+        title={segment === 'active' ? 'No active challenges' : 'Coming soon'}
       />
     </ScreenContainer>
   );
