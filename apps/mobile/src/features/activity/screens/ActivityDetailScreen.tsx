@@ -105,10 +105,10 @@ export function ActivityDetailScreen({
         <ScreenHeader onBack={onBack} title="Activity details" />
         <EmptyState
           actionLabel="Back to history"
-          description="This activity could not be found or was deleted."
+          description="This workout is no longer available."
           icon="activity"
           onAction={onBack}
-          title="Activity unavailable"
+          title="Workout not found"
         />
       </ScreenContainer>
     );
@@ -148,12 +148,13 @@ export function ActivityDetailScreen({
       {syncInfo.state !== 'synced' && syncInfo.state !== 'local_only' ? (
         <Card style={styles.notesCard}>
           <View style={styles.syncHeaderRow}>
-            <Text style={styles.notesTitle}>Synchronization</Text>
+            <Text style={styles.notesTitle}>Sync status</Text>
             {syncInfo.canRetry ? (
               <Button
                 compact
                 disabled={isSyncing}
                 label={isSyncing ? 'Syncing' : 'Retry sync'}
+                leadingIcon="sync"
                 onPress={() => void handleRetrySync()}
                 variant="secondaryDark"
               />

@@ -16,6 +16,7 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  Icon,
   ScreenContainer,
   ScreenHeader,
   TextField,
@@ -103,8 +104,8 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
     return (
       <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
         <ScreenHeader
-          eyebrow="SAVED OFFLINE"
-          subtitle="Queued for sync once backend upload connects."
+          eyebrow="Saved"
+          subtitle="Added to your activity history."
           title="Workout complete"
         />
         <View style={styles.summaryGrid}>
@@ -240,8 +241,8 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
         <Text style={styles.timerValue}>{formatDurationSeconds(snapshot.elapsedSeconds)}</Text>
         <Text style={styles.metaLabel}>
           {isPaused
-            ? `Paused for ${formatDurationSeconds(snapshot.pausedSeconds)}`
-            : 'Offline-safe indoor timer'}
+            ? `Paused · ${formatDurationSeconds(snapshot.pausedSeconds)}`
+            : 'Recording · Offline'}
         </Text>
       </View>
 
@@ -314,7 +315,8 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
 
       {/* Exercises */}
       <Button
-        label="+ Add exercise"
+        label="Add exercise"
+        leadingIcon="plus"
         onPress={() => setLibraryOpen(true)}
         testID="gym-add-exercise-btn"
         variant="secondaryOutline"
@@ -322,9 +324,9 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
 
       {snapshot.exercises.length === 0 ? (
         <EmptyState
-          description="Tap Add exercise to pick from Chest, Back, Shoulders, Arms, Legs, Core, or Full body."
+          description="Pick an exercise to start logging sets."
           icon="gym"
-          title="No exercises added yet"
+          title="No exercises yet"
         />
       ) : (
         snapshot.exercises.map((ex, idx) => (
@@ -336,17 +338,29 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
               </View>
               <View style={styles.headerMiniActions}>
                 {idx > 0 ? (
-                  <Pressable onPress={() => void reorderExercise(ex.id, 'up')} style={styles.miniBtn}>
-                    <Text style={styles.miniBtnText}>↑</Text>
+                  <Pressable
+                    accessibilityLabel={`Move ${ex.exerciseName} up`}
+                    onPress={() => void reorderExercise(ex.id, 'up')}
+                    style={styles.miniBtn}
+                  >
+                    <Icon color={colors.textPrimary} name="arrowUp" size={16} />
                   </Pressable>
                 ) : null}
                 {idx < snapshot.exercises.length - 1 ? (
-                  <Pressable onPress={() => void reorderExercise(ex.id, 'down')} style={styles.miniBtn}>
-                    <Text style={styles.miniBtnText}>↓</Text>
+                  <Pressable
+                    accessibilityLabel={`Move ${ex.exerciseName} down`}
+                    onPress={() => void reorderExercise(ex.id, 'down')}
+                    style={styles.miniBtn}
+                  >
+                    <Icon color={colors.textPrimary} name="arrowDown" size={16} />
                   </Pressable>
                 ) : null}
-                <Pressable onPress={() => void removeExercise(ex.id)} style={styles.miniBtn}>
-                  <Text style={styles.miniBtnDanger}>✕</Text>
+                <Pressable
+                  accessibilityLabel={`Remove ${ex.exerciseName}`}
+                  onPress={() => void removeExercise(ex.id)}
+                  style={styles.miniBtn}
+                >
+                  <Icon color={colors.statusError} name="close" size={16} />
                 </Pressable>
               </View>
             </View>
@@ -358,15 +372,20 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
                   {s.reps} reps · {s.isBodyweight ? 'BW' : formatWeightValue(s.weightKg, s.weightUnit)}
                 </Text>
                 <Badge label={s.completed ? 'Done' : 'Pending'} tone={s.completed ? 'brand' : 'neutral'} />
-                <Pressable onPress={() => void deleteSet(ex.id, s.id)} style={styles.delSet}>
-                  <Text style={styles.miniBtnDanger}>Del</Text>
+                <Pressable
+                  accessibilityLabel={`Delete set ${s.setOrder}`}
+                  onPress={() => void deleteSet(ex.id, s.id)}
+                  style={styles.delSet}
+                >
+                  <Icon color={colors.statusError} name="trash" size={16} />
                 </Pressable>
               </Pressable>
             ))}
 
             <Button
               compact
-              label="+ Add set"
+              label="Add set"
+              leadingIcon="plus"
               onPress={() => openNewSet(ex)}
               variant="secondaryDark"
             />
@@ -378,6 +397,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
       <View style={styles.actions}>
         <Button
           label={isPaused ? 'Resume workout' : 'Pause workout'}
+          leadingIcon={isPaused ? 'play' : 'pause'}
           loading={isBusy}
           onPress={() => void (isPaused ? resumeRecording() : pauseRecording())}
           variant="primary"
@@ -385,6 +405,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
         <Button
           disabled={isBusy}
           label="Finish workout"
+          leadingIcon="stop"
           onPress={() => setConfirmMode('finish')}
           variant="secondaryOutline"
         />
@@ -392,6 +413,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
           compact
           disabled={isBusy}
           label="Discard"
+          leadingIcon="trash"
           onPress={() => setConfirmMode('discard')}
           variant="destructive"
         />
@@ -503,8 +525,8 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
         loading={isBusy}
         message={
           confirmMode === 'finish'
-            ? 'Finish this workout and queue it locally for offline sync?'
-            : 'Discard this gym workout permanently? Logged exercises and sets will be deleted.'
+            ? 'Save this workout to your history?'
+            : 'Delete this workout and all logged sets?'
         }
         onCancel={() => setConfirmMode('none')}
         onConfirm={() => void handleConfirm()}
@@ -529,9 +551,14 @@ const styles = StyleSheet.create({
   exerciseCard: { gap: spacing.sm },
   exerciseHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   headerMiniActions: { flexDirection: 'row', gap: spacing.xs },
-  miniBtn: { padding: spacing.sm, backgroundColor: colors.bgCanvas, borderRadius: radii.sm },
-  miniBtnText: { color: colors.textPrimary, fontWeight: '700' },
-  miniBtnDanger: { color: colors.statusError, fontWeight: '700', fontSize: 12 },
+  miniBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bgCanvas,
+    borderRadius: radii.sm,
+  },
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',

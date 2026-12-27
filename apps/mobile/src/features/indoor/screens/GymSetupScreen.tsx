@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
-import { Badge, Button, Card, ScreenContainer, ScreenHeader, TextField } from '../../../components';
+import { StyleSheet, Text, View } from 'react-native';
+import { Button, Card, ScreenContainer, ScreenHeader, TextField } from '../../../components';
 import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useIndoorActivity } from '../IndoorActivityContext';
@@ -30,23 +30,20 @@ export function GymSetupScreen({ onBack, onStarted }: GymSetupScreenProps): Reac
   return (
     <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-gym-setup">
       <ScreenHeader
-        eyebrow="INDOOR · MANUAL"
+        eyebrow="Indoor"
         onBack={onBack}
-        subtitle="Log exercises, sets, reps, weights, and rest timer offline."
+        subtitle="Track sets, reps, weights, and rest time."
         title="Gym workout"
       />
 
-      <Card style={styles.badgeCard}>
-        <Badge label="Zero GPS required" tone="brand" />
-        <Text style={styles.badgeText}>
-          Gym recording never asks for location permission and persists every set locally in SQLite.
-        </Text>
-      </Card>
+      <View style={styles.modeNote}>
+        <Text style={styles.modeNoteText}>Works offline · No GPS required</Text>
+      </View>
 
       <TextField
         label="Workout name (optional)"
         onChangeText={setTitle}
-        placeholder="Push day, Full body, Upper..."
+        placeholder="Push day, Upper body, Full body"
         value={title}
       />
 
@@ -57,7 +54,8 @@ export function GymSetupScreen({ onBack, onStarted }: GymSetupScreenProps): Reac
       ) : null}
 
       <Button
-        label="Start gym workout"
+        label="Start Gym"
+        leadingIcon="gym"
         loading={isBusy}
         onPress={() => void handleStart()}
         testID="gym-start-btn"
@@ -68,11 +66,11 @@ export function GymSetupScreen({ onBack, onStarted }: GymSetupScreenProps): Reac
 }
 
 const styles = StyleSheet.create({
-  badgeCard: {
-    gap: spacing.sm,
+  modeNote: {
+    paddingVertical: spacing.xs,
   },
-  badgeText: {
-    ...typography.body,
+  modeNoteText: {
+    ...typography.label,
     color: colors.textSecondary,
   },
   errorCard: {

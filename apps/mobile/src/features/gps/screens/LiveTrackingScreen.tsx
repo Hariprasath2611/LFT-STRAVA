@@ -122,10 +122,10 @@ export function LiveTrackingScreen({
         rightSlot={<Badge label={sig.label} tone={sig.tone} />}
         subtitle={
           isPaused
-            ? `Paused for ${formatDurationSeconds(snapshot?.pausedSeconds ?? 0)}`
+            ? `Paused · ${formatDurationSeconds(snapshot?.pausedSeconds ?? 0)}`
             : snapshot?.backgroundActive
-              ? 'Offline-safe · Background tracking active'
-              : 'Offline-safe · Foreground tracking'
+              ? 'Background GPS · Offline'
+              : 'Foreground GPS · Offline'
         }
         title={isPaused ? 'Paused' : SPORT_TITLES[snapshot?.sportType ?? sportType]}
       />
@@ -140,7 +140,7 @@ export function LiveTrackingScreen({
         <Card style={styles.signalLostCard}>
           <Text style={styles.signalLostTitle}>GPS signal lost</Text>
           <Text style={styles.signalLostBody}>
-            Your timer is still running. Distance resumes when a valid GPS fix returns. Move into open sky and keep location on.
+            Timer is still running. Distance resumes once a signal returns.
           </Text>
         </Card>
       ) : null}
@@ -178,18 +178,19 @@ export function LiveTrackingScreen({
       </View>
 
       <Card style={styles.mapPlaceholder}>
-        <Badge label="MapAdapter pending (ADR-009)" tone="neutral" />
+        <Badge label="Route map coming soon" tone="neutral" />
         <Text style={styles.mapTitle}>
-          {snapshot?.pointCount ?? 0} accepted GPS point{(snapshot?.pointCount ?? 0) === 1 ? '' : 's'} recorded locally
+          {snapshot?.pointCount ?? 0} GPS point{(snapshot?.pointCount ?? 0) === 1 ? '' : 's'} saved
         </Text>
         <Text style={styles.mapSubtitle}>
-          Live vector route rendering connects once the Map SDK evaluation is approved. All coordinates persist offline in SQLite.
+          Coordinates are stored offline on this device.
         </Text>
       </Card>
 
       <View style={styles.actions}>
         <Button
           label={isPaused ? 'Resume' : 'Pause'}
+          leadingIcon={isPaused ? 'play' : 'pause'}
           loading={isBusy}
           onPress={() => void (isPaused ? resumeRecording() : pauseRecording())}
           testID="live-toggle-pause"
@@ -198,6 +199,7 @@ export function LiveTrackingScreen({
         <Button
           disabled={isBusy}
           label="Finish activity"
+          leadingIcon="stop"
           onPress={() => setConfirmMode('finish')}
           testID="live-finish-btn"
           variant="secondaryOutline"
@@ -206,6 +208,7 @@ export function LiveTrackingScreen({
           compact
           disabled={isBusy}
           label="Discard"
+          leadingIcon="trash"
           onPress={() => setConfirmMode('discard')}
           variant="destructive"
         />
@@ -217,8 +220,8 @@ export function LiveTrackingScreen({
         loading={isBusy}
         message={
           confirmMode === 'finish'
-            ? 'End this recording and save it locally to your offline sync queue?'
-            : 'Discard this recording permanently? Recorded GPS points will be deleted.'
+            ? 'End this workout and save it to your history?'
+            : 'Delete this workout and all recorded GPS points?'
         }
         onCancel={() => setConfirmMode('none')}
         onConfirm={() => void handleConfirm()}

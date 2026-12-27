@@ -108,16 +108,16 @@ export function OutdoorDetailSection({
 
       <Card style={styles.infoCard}>
         <Badge
-          label={detail.hasRouteData ? 'MapAdapter pending (ADR-009)' : 'No route data'}
+          label={detail.hasRouteData ? 'Route map coming soon' : 'No route data'}
           tone="neutral"
         />
         <Text style={styles.cardTitle}>
-          {detail.hasRouteData ? 'Route recorded locally' : 'Route unavailable'}
+          {detail.hasRouteData ? 'Route saved offline' : 'No route saved'}
         </Text>
         <Text style={styles.metaText}>
           {detail.hasRouteData
-            ? `${detail.acceptedPointCount} accepted GPS points persisted offline. Interactive maps connect once a map vendor is approved.`
-            : 'No GPS route polyline is shown because insufficient route points were recorded.'}
+            ? `${detail.acceptedPointCount} GPS points saved on this device.`
+            : 'Not enough GPS points were recorded for a route.'}
         </Text>
       </Card>
     </View>
@@ -151,9 +151,9 @@ export function GymDetailSection({
 
       {detail.exercises.length === 0 ? (
         <EmptyState
-          description="No exercises were persisted for this workout."
+          description="No exercises logged for this workout."
           icon="gym"
-          title="No exercise details"
+          title="No exercises"
         />
       ) : (
         detail.exercises.map((ex) => (
@@ -242,9 +242,9 @@ export function SwimmingDetailSection({
 
       {detail.laps.length === 0 ? (
         <EmptyState
-          description="No individual laps were recorded for this swimming session."
+          description="No laps logged for this swim."
           icon="swimming"
-          title="No lap breakdown"
+          title="No laps"
         />
       ) : (
         <Card style={styles.infoCard}>

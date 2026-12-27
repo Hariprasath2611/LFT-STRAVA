@@ -66,8 +66,8 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
     return (
       <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
         <ScreenHeader
-          eyebrow="SAVED OFFLINE"
-          subtitle="Queued for sync once backend upload connects."
+          eyebrow="Saved"
+          subtitle="Added to your activity history."
           title="Swim complete"
         />
         <View style={styles.grid}>
@@ -156,8 +156,8 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
         }
         subtitle={
           isPaused
-            ? `Paused for ${formatDurationSeconds(snapshot.pausedSeconds)}`
-            : 'Offline manual lap recording · Zero GPS'
+            ? `Paused · ${formatDurationSeconds(snapshot.pausedSeconds)}`
+            : 'Manual laps · Offline'
         }
         title={snapshot.title}
       />
@@ -199,7 +199,8 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
       <View style={styles.lapControls}>
         <Button
           disabled={isBusy || isPaused}
-          label="+1 Lap"
+          label="Add lap"
+          leadingIcon="plus"
           onPress={() => void addSwimLap()}
           style={styles.flexTwo}
           testID="swim-add-lap-btn"
@@ -207,7 +208,8 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
         />
         <Button
           disabled={isBusy || snapshot.laps.length === 0}
-          label="Undo lap"
+          label="Undo"
+          leadingIcon="undo"
           onPress={() => void undoLastSwimLap()}
           style={styles.flexOne}
           testID="swim-undo-lap-btn"
@@ -218,6 +220,7 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
       <View style={styles.actions}>
         <Button
           label={isPaused ? 'Resume' : 'Pause'}
+          leadingIcon={isPaused ? 'play' : 'pause'}
           loading={isBusy}
           onPress={() => void (isPaused ? resumeRecording() : pauseRecording())}
           variant="secondaryOutline"
@@ -225,6 +228,7 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
         <Button
           disabled={isBusy}
           label="Finish session"
+          leadingIcon="stop"
           onPress={() => setConfirmMode('finish')}
           variant="secondaryDark"
         />
@@ -232,6 +236,7 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
           compact
           disabled={isBusy}
           label="Discard"
+          leadingIcon="trash"
           onPress={() => setConfirmMode('discard')}
           variant="destructive"
         />
@@ -243,8 +248,8 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
         loading={isBusy}
         message={
           confirmMode === 'finish'
-            ? 'Complete this swim session and queue it locally for offline sync?'
-            : 'Discard this swimming session permanently? Recorded laps will be deleted.'
+            ? 'Save this swim to your history?'
+            : 'Delete this swim and all recorded laps?'
         }
         onCancel={() => setConfirmMode('none')}
         onConfirm={() => void handleConfirm()}

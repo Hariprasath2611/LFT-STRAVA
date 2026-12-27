@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { SwimPoolUnit } from '@lft-strava/shared';
-import { Badge, Button, Card, ScreenContainer, ScreenHeader, TextField } from '../../../components';
+import { Button, Card, ScreenContainer, ScreenHeader, TextField } from '../../../components';
 import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useIndoorActivity } from '../IndoorActivityContext';
@@ -52,18 +52,17 @@ export function SwimmingSetupScreen({
   return (
     <ScreenContainer motif="stripes" reduceMotion={reduceMotion} scroll testID="screen-swim-setup">
       <ScreenHeader
-        eyebrow="INDOOR · MANUAL"
+        eyebrow="Indoor"
         onBack={onBack}
-        subtitle="Select your pool length explicitly before recording laps."
+        subtitle="Set your pool length before you start."
         title="Swimming session"
       />
 
-      <Card style={styles.badgeCard}>
-        <Badge label="Zero GPS required" tone="brand" />
-        <Text style={styles.badgeText}>
-          1 lap equals 1 pool length. Distance is calculated from completed laps × pool length.
+      <View style={styles.modeNote}>
+        <Text style={styles.modeNoteText}>
+          1 lap = 1 pool length · Works offline without GPS
         </Text>
-      </Card>
+      </View>
 
       <TextField
         label="Session name (optional)"
@@ -129,7 +128,8 @@ export function SwimmingSetupScreen({
       ) : null}
 
       <Button
-        label="Start swimming session"
+        label="Start Swimming"
+        leadingIcon="swimming"
         loading={isBusy}
         onPress={() => void handleStart()}
         testID="swim-start-btn"
@@ -140,8 +140,8 @@ export function SwimmingSetupScreen({
 }
 
 const styles = StyleSheet.create({
-  badgeCard: { gap: spacing.sm },
-  badgeText: { ...typography.body, color: colors.textSecondary },
+  modeNote: { paddingVertical: spacing.xs },
+  modeNoteText: { ...typography.label, color: colors.textSecondary },
   sectionLabel: { ...typography.label, color: colors.textSecondary },
   presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   presetBtn: { width: '48.5%' },

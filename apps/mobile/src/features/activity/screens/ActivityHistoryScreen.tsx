@@ -115,7 +115,7 @@ export function ActivityHistoryScreen({
     >
       <ScreenHeader
         onBack={onBack}
-        subtitle="Real local SQLite workout history across all six sports."
+        subtitle="Your saved workouts."
         title="Activity history"
       />
 
@@ -147,8 +147,10 @@ export function ActivityHistoryScreen({
             isSyncing
               ? 'Syncing...'
               : isOffline
-                ? `Offline · ${syncSummary.totalUnsynced} queued`
-                : `Sync queue: ${syncSummary.totalUnsynced} pending`
+                ? `Offline · ${syncSummary.totalUnsynced} pending`
+                : syncSummary.totalUnsynced > 0
+                  ? `${syncSummary.totalUnsynced} pending sync`
+                  : 'All synced'
           }
           tone={
             isSyncing
@@ -165,18 +167,19 @@ export function ActivityHistoryScreen({
             compact
             disabled={isSyncing}
             label={isSyncing ? 'Syncing' : 'Sync now'}
+            leadingIcon="sync"
             onPress={() => void syncNow()}
             variant="secondaryDark"
           />
         ) : null}
         <Text style={styles.syncNote}>
           {isOffline
-            ? 'No server connection. Saved workouts remain safe on this device.'
+            ? 'Saved on this device until you reconnect.'
             : lastSyncError
               ? lastSyncError
               : syncSummary.totalUnsynced > 0
-                ? 'Unsynced workouts stay safely on this device.'
-                : 'All completed workouts are synchronized.'}
+                ? 'Waiting to upload.'
+                : 'Up to date.'}
         </Text>
       </View>
 
@@ -184,21 +187,21 @@ export function ActivityHistoryScreen({
         <ErrorState
           message={errorMessage}
           onRetry={() => void refresh(sportFilter === 'all' ? {} : { sportType: sportFilter })}
-          title="Local database unavailable"
+          title="Couldn't load workouts"
         />
       ) : (isLoading || filtering) && items.length === 0 ? (
-        <LoadingState message="Reading local activities..." />
+        <LoadingState message="Loading workouts..." />
       ) : items.length === 0 ? (
         <EmptyState
-          actionLabel="Choose an activity"
+          actionLabel="Start a workout"
           description={
             sportFilter === 'all'
-              ? 'No activities saved locally yet. Record an activity to view its history and details.'
-              : `No ${formatSportLabel(sportFilter).toLowerCase()} activities saved locally yet.`
+              ? 'Nothing logged yet. Start your first workout.'
+              : `No ${formatSportLabel(sportFilter).toLowerCase()} workouts yet.`
           }
           icon="activity"
           onAction={onOpenActivity}
-          title="No activities yet"
+          title="No workouts yet"
         />
       ) : (
         <View style={styles.list}>
@@ -210,6 +213,9 @@ export function ActivityHistoryScreen({
               style={styles.itemCard}
             >
               <View style={styles.itemHeader}>
+                <View style={styles.sportIconWrap}>
+                  <Icon color={colors.brandPrimary} name={activity.sportType} size={18} />
+                </View>
                 <Text numberOfLines={1} style={styles.itemTitle}>
                   {activity.title}
                 </Text>
@@ -273,6 +279,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+  },
+  sportIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 999,
+    backgroundColor: colors.brandTint,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   itemTitle: {
     ...typography.cardTitle,
