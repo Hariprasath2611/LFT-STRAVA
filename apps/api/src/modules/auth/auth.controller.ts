@@ -1,200 +1,181 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  GoneException,
   Header,
   HttpCode,
   HttpStatus,
-  Param,
-  ParseUUIDPipe,
+  Inject,
   Post,
-  Req,
   UseGuards,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
 import type {
-  AuthSessionResponse,
+  AuthProviderStatusResponse,
   AuthUserSummary,
+  FirebaseProfileSyncRequest,
   GenericAuthMessageResponse,
-  SessionInfo,
 } from '@lft-strava/shared';
-import { AuthService, type RequestClientMeta } from './auth.service';
 import { CurrentUser, type AuthenticatedUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
-import { Roles } from './decorators/roles.decorator';
-import {
-  ChangePasswordDto,
-  ForgotPasswordDto,
-  LoginDto,
-  OAuthLoginDto,
-  RefreshTokenDto,
-  RegisterDto,
-  ResendVerificationDto,
-  ResetPasswordDto,
-  VerifyEmailDto,
-} from './dto/auth.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
+import { AuthRepository } from './repositories/auth.repository';
+import {
+  FIREBASE_TOKEN_VERIFIER,
+  type FirebaseTokenVerifier,
+} from './services/firebase-admin.service';
+import { toAuthUserSummary } from './services/firebase-identity.service';
 
-function extractClientMeta(request: Request): RequestClientMeta {
-  const userAgentHeader = request.headers['user-agent'];
-  return {
-    userAgent: typeof userAgentHeader === 'string' ? userAgentHeader.slice(0, 300) : null,
-  };
-}
+const RETIRED_AUTH_MESSAGE =
+  'Custom password/JWT authentication has been retired. Use Firebase Authentication.';
 
+/**
+ * Firebase Authentication controller (sole active auth system).
+ * - Protected routes verify Firebase ID tokens exclusively through Firebase Admin SDK.
+ * - Legacy custom registration/login/JWT refresh endpoints return 410 Gone.
+ * - Never trusts client-provided userId, firebaseUid, or role.
+ */
 @Controller('auth')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    @Inject(FIREBASE_TOKEN_VERIFIER) private readonly tokenVerifier: FirebaseTokenVerifier,
+    private readonly authRepository: AuthRepository,
+  ) {}
 
   @Public()
   @Get('providers')
   @Header('Cache-Control', 'no-store')
-  getProviders(): { googleConfigured: boolean; appleConfigured: boolean } {
-    return this.authService.getOAuthProviderStatus();
-  }
-
-  @Public()
-  @Post('register')
-  @HttpCode(HttpStatus.CREATED)
-  @Header('Cache-Control', 'no-store')
-  @Header('Pragma', 'no-cache')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
-  register(@Body() dto: RegisterDto, @Req() request: Request): Promise<AuthSessionResponse> {
-    return this.authService.register(dto, extractClientMeta(request));
-  }
-
-  @Public()
-  @Post('login')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Header('Pragma', 'no-cache')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
-  login(@Body() dto: LoginDto, @Req() request: Request): Promise<AuthSessionResponse> {
-    return this.authService.login(dto, extractClientMeta(request));
-  }
-
-  @Public()
-  @Post('oauth')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Header('Pragma', 'no-cache')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
-  oauthLogin(@Body() dto: OAuthLoginDto, @Req() request: Request): Promise<AuthSessionResponse> {
-    return this.authService.oauthLogin(dto, extractClientMeta(request));
-  }
-
-  @Public()
-  @Post('refresh')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Header('Pragma', 'no-cache')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
-  refresh(@Body() dto: RefreshTokenDto, @Req() request: Request): Promise<AuthSessionResponse> {
-    return this.authService.refresh(dto, extractClientMeta(request));
-  }
-
-  @Public()
-  @Post('verify-email')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
-  verifyEmail(@Body() dto: VerifyEmailDto): Promise<GenericAuthMessageResponse> {
-    return this.authService.verifyEmail(dto);
-  }
-
-  @Public()
-  @Post('resend-verification')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle({ default: { limit: 3, ttl: 60000 } })
-  resendVerification(@Body() dto: ResendVerificationDto): Promise<GenericAuthMessageResponse> {
-    return this.authService.resendVerification(dto);
-  }
-
-  @Post('resend-verification/me')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle({ default: { limit: 3, ttl: 60000 } })
-  resendMyVerification(
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<GenericAuthMessageResponse> {
-    return this.authService.resendVerification({}, user.id);
-  }
-
-  @Public()
-  @Post('forgot-password')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle({ default: { limit: 3, ttl: 60000 } })
-  forgotPassword(@Body() dto: ForgotPasswordDto): Promise<GenericAuthMessageResponse> {
-    return this.authService.forgotPassword(dto);
-  }
-
-  @Public()
-  @Post('reset-password')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
-  resetPassword(@Body() dto: ResetPasswordDto): Promise<GenericAuthMessageResponse> {
-    return this.authService.resetPassword(dto);
-  }
-
-  @Post('change-password')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
-  changePassword(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: ChangePasswordDto,
-  ): Promise<GenericAuthMessageResponse> {
-    return this.authService.changePassword(user.id, dto);
+  getProviders(): AuthProviderStatusResponse {
+    const firebaseConfigured = this.tokenVerifier.isConfigured();
+    return {
+      provider: 'firebase',
+      firebaseConfigured,
+      emailPasswordEnabled: true,
+      googleConfigured: false,
+      appleConfigured: false,
+    };
   }
 
   @Get('me')
   @Header('Cache-Control', 'no-store')
-  getMe(@CurrentUser() user: AuthenticatedUser): Promise<AuthUserSummary> {
-    return this.authService.getMe(user.id);
+  async getMe(@CurrentUser() user: AuthenticatedUser): Promise<AuthUserSummary> {
+    const row = await this.authRepository.findUserById(user.id);
+    if (!row) {
+      throw new BadRequestException('Authenticated profile not found.');
+    }
+    return toAuthUserSummary(row);
+  }
+
+  @Post('sync-profile')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async syncProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: FirebaseProfileSyncRequest,
+  ): Promise<AuthUserSummary> {
+    if (body?.displayName && body.displayName.trim().length >= 1) {
+      const updated = await this.authRepository.updateDisplayName(user.id, body.displayName);
+      return toAuthUserSummary(updated);
+    }
+    const row = await this.authRepository.findUserById(user.id);
+    if (!row) {
+      throw new BadRequestException('Authenticated profile not found.');
+    }
+    return toAuthUserSummary(row);
   }
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
-  logout(@CurrentUser() user: AuthenticatedUser): Promise<GenericAuthMessageResponse> {
-    return this.authService.logout(user.id, user.sessionId);
+  async logout(@CurrentUser() user: AuthenticatedUser): Promise<GenericAuthMessageResponse> {
+    if (user.firebaseUid) {
+      await this.tokenVerifier.revokeRefreshTokens(user.firebaseUid);
+    }
+    return { message: 'Signed out and Firebase refresh tokens revoked.' };
   }
 
   @Post('logout-all')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
-  logoutAll(@CurrentUser() user: AuthenticatedUser): Promise<GenericAuthMessageResponse> {
-    return this.authService.logoutAll(user.id);
+  async logoutAll(@CurrentUser() user: AuthenticatedUser): Promise<GenericAuthMessageResponse> {
+    if (user.firebaseUid) {
+      await this.tokenVerifier.revokeRefreshTokens(user.firebaseUid);
+    }
+    return { message: 'Signed out from all devices.' };
   }
 
-  @Get('sessions')
-  @Header('Cache-Control', 'no-store')
-  listSessions(@CurrentUser() user: AuthenticatedUser): Promise<SessionInfo[]> {
-    return this.authService.listSessions(user.id, user.sessionId);
-  }
-
-  @Delete('sessions/:sessionId')
+  @Delete('account')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
-  revokeSession(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('sessionId', new ParseUUIDPipe({ version: '4' })) sessionId: string,
-  ): Promise<GenericAuthMessageResponse> {
-    return this.authService.revokeSession(user.id, sessionId);
+  async deleteAccount(@CurrentUser() user: AuthenticatedUser): Promise<GenericAuthMessageResponse> {
+    await this.authRepository.markAccountPendingDeletion(user.id);
+    if (user.firebaseUid) {
+      await this.tokenVerifier.revokeRefreshTokens(user.firebaseUid);
+      try {
+        await this.tokenVerifier.deleteFirebaseUser(user.firebaseUid);
+      } catch {
+        // Local account is already flagged pending_deletion so further requests are blocked.
+      }
+    }
+    return { message: 'Account marked for deletion and sign-in disabled.' };
   }
 
-  @Post('admin/cleanup-sessions')
-  @Roles('admin')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  cleanupExpiredSessions(): Promise<{ deletedSessions: number; deletedActionTokens: number }> {
-    return this.authService.cleanupExpiredArtifacts(7);
+  // ---- Retired legacy custom auth endpoints (410 Gone) ----
+
+  @Public()
+  @Post('register')
+  retiredRegister(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('login')
+  retiredLogin(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('oauth')
+  retiredOAuth(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('refresh')
+  retiredRefresh(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('verify-email')
+  retiredVerifyEmail(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('resend-verification')
+  retiredResendVerification(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  retiredForgotPassword(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Public()
+  @Post('reset-password')
+  retiredResetPassword(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
+  }
+
+  @Post('change-password')
+  retiredChangePassword(): never {
+    throw new GoneException(RETIRED_AUTH_MESSAGE);
   }
 }

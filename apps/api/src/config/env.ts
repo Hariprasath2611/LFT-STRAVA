@@ -22,6 +22,13 @@ const envSchema = z.object({
   REDIS_HOST: z.string().min(1).default('127.0.0.1'),
   REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
   REDIS_PASSWORD: z.string().optional(),
+  FIREBASE_PROJECT_ID: z.string().default(''),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().default(''),
+  FIREBASE_CHECK_REVOKED: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value !== 'false'),
+  FIREBASE_AUTH_EMULATOR_HOST: z.string().default(''),
   JWT_ACCESS_SECRET: z.string().min(32).default(DEV_ONLY_JWT_SECRET),
   JWT_ISSUER: z.string().min(1).default('lft-strava-api'),
   JWT_AUDIENCE: z.string().min(1).default('lft-strava-mobile'),
@@ -55,10 +62,10 @@ export function validateApiEnv(raw: Record<string, unknown>): ApiEnvConfig {
   }
   if (
     (parsed.data.NODE_ENV === 'staging' || parsed.data.NODE_ENV === 'production') &&
-    parsed.data.JWT_ACCESS_SECRET === DEV_ONLY_JWT_SECRET
+    !parsed.data.FIREBASE_PROJECT_ID.trim()
   ) {
     throw new Error(
-      'Invalid API environment configuration: JWT_ACCESS_SECRET must be set to a unique secret in staging/production',
+      'Invalid API environment configuration: FIREBASE_PROJECT_ID must be set in staging/production',
     );
   }
   return parsed.data;

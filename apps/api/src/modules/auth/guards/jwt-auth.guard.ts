@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -8,8 +9,11 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-import { AuthRepository } from '../repositories/auth.repository';
-import { TokenService } from '../services/token.service';
+import {
+  FIREBASE_TOKEN_VERIFIER,
+  type FirebaseTokenVerifier,
+} from '../services/firebase-admin.service';
+import { FirebaseIdentityService } from '../services/firebase-identity.service';
 
 function extractBearerToken(request: Request): string | null {
   const header = request.headers.authorization;
@@ -23,12 +27,17 @@ function extractBearerToken(request: Request): string | null {
   return value.trim();
 }
 
+/**
+ * Verifies Firebase ID tokens exclusively through Firebase Admin SDK and maps the
+ * verified Firebase UID to the stable internal PostgreSQL `users.id` UUID.
+ * Class name retained for seamless compatibility with existing module imports.
+ */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    private readonly tokenService: TokenService,
-    private readonly authRepository: AuthRepository,
+    @Inject(FIREBASE_TOKEN_VERIFIER) private readonly tokenVerifier: FirebaseTokenVerifier,
+    private readonly identityService: FirebaseIdentityService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -46,29 +55,15 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Authentication token is required.');
     }
 
-    const claims = this.tokenService.verifyAccessToken(token);
-
-    // Confirm session is still active so logout / logout-all / reuse revocation take effect immediately.
-    const session = await this.authRepository.findSessionById(claims.sid);
-    if (
-      !session ||
-      session.user_id !== claims.sub ||
-      session.revoked_at_utc !== null ||
-      session.expires_at_utc.getTime() <= Date.now()
-    ) {
-      throw new UnauthorizedException('Session is no longer active.');
-    }
-
-    const user = await this.authRepository.findUserById(claims.sub);
-    if (!user || user.status !== 'active') {
-      throw new UnauthorizedException('Account is not active.');
-    }
+    const verified = await this.tokenVerifier.verifyIdToken(token);
+    const { user } = await this.identityService.resolveOrProvisionUser(verified);
 
     request.user = {
       id: user.id,
+      firebaseUid: verified.uid,
       email: user.email,
       role: user.role,
-      sessionId: session.id,
+      sessionId: verified.uid,
       emailVerified: user.email_verified_at !== null,
     };
 

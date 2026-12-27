@@ -3,6 +3,7 @@ import type { PersistedRole } from '../services/token.service';
 
 export interface AuthenticatedUser {
   id: string;
+  firebaseUid?: string | null;
   email: string;
   role: PersistedRole;
   sessionId: string;

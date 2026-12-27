@@ -7,6 +7,7 @@ import type { PersistedRole } from '../services/token.service';
 
 export interface AuthUserRow {
   id: string;
+  firebase_uid: string | null;
   email: string;
   password_hash: string | null;
   email_verified_at: Date | null;
@@ -82,6 +83,7 @@ export interface CreateRefreshSessionInput {
 const USER_WITH_PROFILE_SELECT = `
   SELECT
     u.id,
+    u.firebase_uid,
     u.email,
     u.password_hash,
     u.email_verified_at,
@@ -118,6 +120,74 @@ export class AuthRepository extends BaseRepository {
       executor,
     );
     return res.rows[0] ?? null;
+  }
+
+  async findUserByFirebaseUid(
+    firebaseUid: string,
+    executor?: QueryExecutor,
+  ): Promise<AuthUserRow | null> {
+    const res = await this.execute<AuthUserRow>(
+      `${USER_WITH_PROFILE_SELECT} WHERE u.firebase_uid = $1`,
+      [firebaseUid],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async createFirebaseUser(
+    input: {
+      firebaseUid: string;
+      email: string;
+      emailVerified: boolean;
+      displayName: string;
+      username: string;
+    },
+    executor?: QueryExecutor,
+  ): Promise<AuthUserRow> {
+    const userRes = await this.execute<{ id: string }>(
+      `INSERT INTO users (firebase_uid, email, password_hash, email_verified_at, role, status)
+       VALUES ($1, lower($2), NULL, CASE WHEN $3 THEN NOW() ELSE NULL END, 'user', 'active')
+       RETURNING id`,
+      [input.firebaseUid, input.email, input.emailVerified],
+      executor,
+    );
+    const userId = userRes.rows[0]!.id;
+    await this.initializeUserProfileDefaults(userId, input.displayName, input.username, executor);
+    return (await this.findUserById(userId, executor))!;
+  }
+
+  async linkFirebaseUidToUser(
+    userId: string,
+    firebaseUid: string,
+    executor?: QueryExecutor,
+  ): Promise<AuthUserRow> {
+    await this.execute(
+      `UPDATE users SET firebase_uid = $2 WHERE id = $1 AND firebase_uid IS NULL`,
+      [userId, firebaseUid],
+      executor,
+    );
+    return (await this.findUserById(userId, executor))!;
+  }
+
+  async updateDisplayName(
+    userId: string,
+    displayName: string,
+    executor?: QueryExecutor,
+  ): Promise<AuthUserRow> {
+    await this.execute(
+      `UPDATE user_profiles SET display_name = $2 WHERE user_id = $1`,
+      [userId, displayName.trim().slice(0, 120)],
+      executor,
+    );
+    return (await this.findUserById(userId, executor))!;
+  }
+
+  async markAccountPendingDeletion(userId: string, executor?: QueryExecutor): Promise<void> {
+    await this.execute(
+      `UPDATE users SET status = 'pending_deletion' WHERE id = $1`,
+      [userId],
+      executor,
+    );
   }
 
   async isUsernameTaken(username: string, executor?: QueryExecutor): Promise<boolean> {
