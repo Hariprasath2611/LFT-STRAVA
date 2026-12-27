@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "66569827658",
+    "project_id": "lft-strava",
+    "storage_bucket": "lft-strava.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:66569827658:android:196bedc2ab921a9b427db3",
+        "android_client_info": {
+          "package_name": "android.package"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "66569827658-q8kc6esb3d8r9q7nocam35cbvk7ed6rj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJxsudeMspQMLQ4KRR7jX-68sMMfwF4iQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "66569827658-q8kc6esb3d8r9q7nocam35cbvk7ed6rj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
