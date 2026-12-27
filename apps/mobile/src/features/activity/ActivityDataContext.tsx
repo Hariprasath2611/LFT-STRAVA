@@ -70,6 +70,14 @@ export function ActivityDataProvider({
   const indoorRepoRef = useRef<LocalIndoorRepository | null>(null);
   const syncQueueRepoRef = useRef<SyncQueueRepository | null>(null);
   const coordinatorRef = useRef<SyncCoordinator | null>(null);
+  const openPromiseRef = useRef<Promise<{
+    activityRepo: LocalActivityRepository;
+    gpsPointRepo: LocalGpsPointRepository;
+    indoorRepo: LocalIndoorRepository;
+    syncQueueRepo: SyncQueueRepository;
+  }> | null>(null);
+  const coordinatorPromiseRef = useRef<Promise<SyncCoordinator> | null>(null);
+  const syncNowPromiseRef = useRef<Promise<void> | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
 
   activeUserIdRef.current = status === 'authenticated' && user?.id ? user.id : null;
@@ -102,39 +110,57 @@ export function ActivityDataProvider({
         syncQueueRepo: syncQueueRepoRef.current,
       };
     }
-    const db = await openLocalDatabase();
-    dbRef.current = db;
-    const activityRepo = new LocalActivityRepository(db);
-    const gpsPointRepo = new LocalGpsPointRepository(db);
-    const indoorRepo = new LocalIndoorRepository(db);
-    const syncQueueRepo = new SyncQueueRepository(db);
-    repoRef.current = activityRepo;
-    gpsRepoRef.current = gpsPointRepo;
-    indoorRepoRef.current = indoorRepo;
-    syncQueueRepoRef.current = syncQueueRepo;
-    return { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo };
+    if (!openPromiseRef.current) {
+      openPromiseRef.current = openLocalDatabase()
+        .then((db) => {
+          dbRef.current = db;
+          const activityRepo = new LocalActivityRepository(db);
+          const gpsPointRepo = new LocalGpsPointRepository(db);
+          const indoorRepo = new LocalIndoorRepository(db);
+          const syncQueueRepo = new SyncQueueRepository(db);
+          repoRef.current = activityRepo;
+          gpsRepoRef.current = gpsPointRepo;
+          indoorRepoRef.current = indoorRepo;
+          syncQueueRepoRef.current = syncQueueRepo;
+          return { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo };
+        })
+        .catch((error) => {
+          openPromiseRef.current = null;
+          throw error;
+        });
+    }
+    return openPromiseRef.current;
   }, []);
 
   const ensureCoordinator = useCallback(async (): Promise<SyncCoordinator> => {
     if (coordinatorRef.current) {
       return coordinatorRef.current;
     }
-    const { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo } = await ensureRepositories();
-    const api = new ActivitySyncApi(getApiClient());
-    const service = new ActivitySyncService(
-      syncQueueRepo,
-      activityRepo,
-      gpsPointRepo,
-      indoorRepo,
-      api,
-    );
-    const coordinator = new SyncCoordinator(
-      syncQueueRepo,
-      service,
-      () => activeUserIdRef.current,
-    );
-    coordinatorRef.current = coordinator;
-    return coordinator;
+    if (!coordinatorPromiseRef.current) {
+      coordinatorPromiseRef.current = ensureRepositories()
+        .then(({ activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo }) => {
+          const api = new ActivitySyncApi(getApiClient());
+          const service = new ActivitySyncService(
+            syncQueueRepo,
+            activityRepo,
+            gpsPointRepo,
+            indoorRepo,
+            api,
+          );
+          const coordinator = new SyncCoordinator(
+            syncQueueRepo,
+            service,
+            () => activeUserIdRef.current,
+          );
+          coordinatorRef.current = coordinator;
+          return coordinator;
+        })
+        .catch((error) => {
+          coordinatorPromiseRef.current = null;
+          throw error;
+        });
+    }
+    return coordinatorPromiseRef.current;
   }, [ensureRepositories, getApiClient]);
 
   useEffect(() => {
@@ -146,6 +172,9 @@ export function ActivityDataProvider({
       indoorRepoRef.current = null;
       syncQueueRepoRef.current = null;
       coordinatorRef.current = null;
+      openPromiseRef.current = null;
+      coordinatorPromiseRef.current = null;
+      syncNowPromiseRef.current = null;
       void db?.closeAsync().catch(() => undefined);
     };
   }, []);
@@ -186,27 +215,38 @@ export function ActivityDataProvider({
     [ensureRepositories, status, user?.id],
   );
 
-  const syncNow = useCallback(async (): Promise<void> => {
+  const syncNow = useCallback((): Promise<void> => {
     if (status !== 'authenticated' || !user?.id) {
-      return;
+      return Promise.resolve();
     }
-    setIsSyncing(true);
-    try {
-      const coordinator = await ensureCoordinator();
-      const report = await coordinator.syncNow();
-      setSyncSummary(report.summary);
-      setIsOffline(report.offlinePaused);
-      setLastSyncError(report.lastError);
-      const { activityRepo } = await ensureRepositories();
-      const rows = await activityRepo.listActivities(user.id);
-      setActivities(rows);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Synchronization failed.';
-      logger.error('Sync pass failed', { error: msg });
-      setLastSyncError('Unable to sync right now. Saved workouts remain on this device.');
-    } finally {
-      setIsSyncing(false);
+    if (syncNowPromiseRef.current) {
+      return syncNowPromiseRef.current;
     }
+
+    const userId = user.id;
+    const promise = (async () => {
+      setIsSyncing(true);
+      try {
+        const coordinator = await ensureCoordinator();
+        const report = await coordinator.syncNow();
+        setSyncSummary(report.summary);
+        setIsOffline(report.offlinePaused);
+        setLastSyncError(report.lastError);
+        const { activityRepo } = await ensureRepositories();
+        const rows = await activityRepo.listActivities(userId);
+        setActivities(rows);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Synchronization failed.';
+        logger.error('Sync pass failed', { error: msg });
+        setLastSyncError('Unable to sync right now. Saved workouts remain on this device.');
+      } finally {
+        setIsSyncing(false);
+        syncNowPromiseRef.current = null;
+      }
+    })();
+
+    syncNowPromiseRef.current = promise;
+    return promise;
   }, [ensureCoordinator, ensureRepositories, status, user?.id]);
 
   const retrySyncForActivity = useCallback(
