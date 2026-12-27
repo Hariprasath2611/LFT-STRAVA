@@ -18,17 +18,17 @@ export interface SettingsScreenProps {
   onBack: () => void;
   onOpenEditProfile: () => void;
   onOpenPrivacy: () => void;
+  onOpenNotifications?: () => void;
 }
 
 /**
- * Approved Settings layout (UI-desing/Settings.png):
- * - Replaces bare "On"/"Off" text with accessible native Switch ToggleRow controls (M-03).
- * - Adds ConfirmDialog for Log out & Log out all devices (H-09).
+ * Settings screen aligned to the compact LFT-STRAVA design system.
  */
 export function SettingsScreen({
   onBack,
   onOpenEditProfile,
   onOpenPrivacy,
+  onOpenNotifications,
 }: SettingsScreenProps): React.JSX.Element {
   const { logout, logoutAll, isBusy } = useAuth();
   const {
@@ -77,6 +77,19 @@ export function SettingsScreen({
         </View>
         <Icon color={colors.textSecondary} name="chevronRight" size={20} />
       </Card>
+
+      {onOpenNotifications ? (
+        <Card onPress={onOpenNotifications} style={styles.navRow}>
+          <View style={styles.navIconWrap}>
+            <Icon color={colors.brandPrimary} name="bell" size={20} />
+          </View>
+          <View style={styles.navText}>
+            <Text style={styles.navTitle}>Notifications</Text>
+            <Text style={styles.navSubtitle}>Alerts and sync updates</Text>
+          </View>
+          <Icon color={colors.textSecondary} name="chevronRight" size={20} />
+        </Card>
+      ) : null}
 
       <Card style={styles.navRow}>
         <View style={styles.navIconWrap}>

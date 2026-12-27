@@ -1,18 +1,16 @@
 import React, { useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import {
-  Avatar,
   Button,
-  Card,
   Icon,
   OfflineBanner,
-  ProgressBar,
   ScreenContainer,
   type IconName,
 } from '../../../components';
 import {
   colors,
   componentDimensions,
+  fontFamilies,
   iconSizes,
   radii,
   spacing,
@@ -24,6 +22,7 @@ import { useAppPreferences } from '../../preferences/PreferencesContext';
 
 export interface HomeScreenProps {
   onOpenNotifications: () => void;
+  onOpenSettings: () => void;
   onOpenProfile: () => void;
   onOpenActivity: () => void;
   onOpenActivityHistory: () => void;
@@ -38,18 +37,16 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
-function NavRow({
+function OverviewRow({
   icon,
   title,
   subtitle,
-  trailing,
   onPress,
   accessibilityLabel,
 }: {
   icon: IconName;
   title: string;
   subtitle: string;
-  trailing?: React.ReactNode;
   onPress: () => void;
   accessibilityLabel: string;
 }): React.JSX.Element {
@@ -58,30 +55,32 @@ function NavRow({
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.navRow, pressed && styles.navRowPressed]}
+      style={({ pressed }) => [styles.overviewRow, pressed && styles.overviewRowPressed]}
     >
-      <View style={styles.navIconWrap}>
-        <Icon color={colors.brandPrimary} name={icon} size={iconSizes.md} />
+      <View style={styles.overviewIconWrap}>
+        <Icon active color={colors.brandPrimary} name={icon} size={iconSizes.lg} />
       </View>
-      <View style={styles.navText}>
-        <Text style={styles.navTitle}>{title}</Text>
-        <Text numberOfLines={1} style={styles.navSubtitle}>
+      <View style={styles.overviewText}>
+        <Text style={styles.overviewTitle}>{title}</Text>
+        <Text numberOfLines={1} style={styles.overviewSubtitle}>
           {subtitle}
         </Text>
       </View>
-      {trailing ?? <Icon color={colors.textSecondary} name="chevronRight" size={iconSizes.md} />}
+      <Icon color={colors.textSecondary} name="chevronRight" size={iconSizes.md} />
     </Pressable>
   );
 }
 
 /**
- * Approved Home Dashboard layout:
- * - Preserves exact greeting and Km display formatting.
- * - Zero fabricated statistics or deferred daily step counts.
+ * Approved Home Dashboard reference layout:
+ * - Compact LFT-STRAVA wordmark + small settings control.
+ * - Two-line condensed italic greeting (exact wording preserved, zero truncation).
+ * - Green weekly distance card with tabular KM display, workout count, and runner visual.
+ * - Two compact metric cards (Active time / Workouts), outlined green Start activity CTA,
+ *   and single grouped Overview section. Zero fabricated stats or step counts.
  */
 export function HomeScreen({
-  onOpenNotifications,
-  onOpenProfile,
+  onOpenSettings,
   onOpenActivity,
   onOpenActivityHistory,
   onOpenGoals,
@@ -103,7 +102,7 @@ export function HomeScreen({
 
   return (
     <ScreenContainer
-      motif="topo"
+      motif="none"
       reduceMotion={reduceMotion}
       refreshControl={
         <RefreshControl
@@ -115,86 +114,100 @@ export function HomeScreen({
       scroll
       testID="screen-home"
     >
-      <View style={styles.header}>
+      {/* Compact Brand Header */}
+      <View style={styles.brandBar}>
+        <Text style={styles.wordmark}>
+          LFT-<Text style={styles.wordmarkAccent}>STRAVA</Text>
+        </Text>
+        <Pressable
+          accessibilityLabel="Open settings"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onOpenSettings}
+          style={({ pressed }) => [styles.settingsBtn, pressed && styles.pressed]}
+          testID="home-settings-btn"
+        >
+          <Icon color={colors.textPrimary} name="settings" size={19} />
+        </Pressable>
+      </View>
+
+      {/* Two-Line Condensed Display Greeting — exact wording preserved */}
+      <View style={styles.greetingBlock}>
+        <Text style={styles.greetingLead}>{getGreeting()},</Text>
         <Text
           adjustsFontSizeToFit
-          minimumFontScale={0.82}
+          minimumFontScale={0.8}
           numberOfLines={1}
-          style={styles.greeting}
+          style={styles.greetingName}
         >
-          {getGreeting()}, {firstName}
+          {firstName}.
         </Text>
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityLabel="Notifications"
-            accessibilityRole="button"
-            hitSlop={6}
-            onPress={onOpenNotifications}
-            style={styles.iconButton}
-            testID="home-notifications-btn"
-          >
-            <Icon color={colors.textPrimary} name="bell" size={19} />
-          </Pressable>
-          <Avatar name={user?.displayName ?? 'Athlete'} onPress={onOpenProfile} size="sm" />
-        </View>
       </View>
 
       {showOfflineBanner ? <OfflineBanner /> : null}
 
-      {/* Hero Weekly Card — preserves exact Km display */}
-      <Card style={styles.heroCard} testID="home-hero-card" variant="hero">
-        <View style={styles.heroHeaderRow}>
-          <Text style={styles.heroLabel}>This week</Text>
-          <Icon color={colors.textInverse} name="route" size={iconSizes.md} />
+      {/* Hero Green Weekly Distance Card — exact KM display + dynamic runner visual */}
+      <View style={styles.heroCard} testID="home-hero-card">
+        <View style={styles.heroLeft}>
+          <Text style={styles.heroEyebrow}>THIS WEEK</Text>
+          <View style={styles.heroMetricRow}>
+            <Text style={styles.heroValue}>0.0</Text>
+            <Text style={styles.heroUnit}>{distanceUnit}</Text>
+          </View>
+          <Text style={styles.heroCount}>
+            {completedActivities.length === 0
+              ? 'No workouts logged yet'
+              : `${completedActivities.length} ${completedActivities.length === 1 ? 'workout' : 'workouts'} logged`}
+          </Text>
         </View>
-        <View style={styles.heroMetricRow}>
-          <Text style={styles.heroValue}>0.0</Text>
-          <Text style={styles.heroUnit}>{distanceUnit}</Text>
-        </View>
-        <ProgressBar
-          accessibilityLabel="Weekly distance progress"
-          progress={0}
-          tone="onPrimary"
-        />
-        <Text style={styles.heroCaption}>
-          {completedActivities.length === 0
-            ? 'No workouts logged this week yet.'
-            : `${completedActivities.length} ${completedActivities.length === 1 ? 'workout' : 'workouts'} logged`}
-        </Text>
-      </Card>
 
-      {/* Unified KPI Strip (avoids unnecessary nested cards) */}
-      <View style={styles.kpiStrip}>
-        <View style={styles.kpiCell}>
-          <View style={styles.kpiLabelRow}>
-            <Icon color={colors.textSecondary} name="clock" size={iconSizes.sm} />
-            <Text style={styles.statLabel}>Active time</Text>
+        <View style={styles.heroDivider} />
+
+        <View style={styles.heroVisual}>
+          <View style={styles.speedLines}>
+            <View style={[styles.speedLine, { width: 34, opacity: 0.24 }]} />
+            <View style={[styles.speedLine, { width: 48, opacity: 0.18, marginLeft: -6 }]} />
+            <View style={[styles.speedLine, { width: 38, opacity: 0.22 }]} />
+            <View style={[styles.speedLine, { width: 26, opacity: 0.16, marginLeft: 8 }]} />
           </View>
-          <Text style={styles.statValue}>—</Text>
-        </View>
-        <View style={styles.kpiDivider} />
-        <View style={styles.kpiCell}>
-          <View style={styles.kpiLabelRow}>
-            <Icon color={colors.textSecondary} name="activity" size={iconSizes.sm} />
-            <Text style={styles.statLabel}>Workouts</Text>
+          <View style={styles.runnerWrap}>
+            <Icon color={colors.textInverse} name="running" size={92} />
           </View>
-          <Text style={styles.statValue}>{completedActivities.length}</Text>
         </View>
       </View>
 
+      {/* Two Compact Metric Cards */}
+      <View style={styles.metricRow}>
+        <View style={styles.metricCard}>
+          <View style={styles.metricLabelRow}>
+            <Icon color={colors.brandPrimary} name="clock" size={iconSizes.sm} />
+            <Text style={styles.metricLabel}>Active time</Text>
+          </View>
+          <Text style={styles.metricValue}>—</Text>
+        </View>
+        <View style={styles.metricCard}>
+          <View style={styles.metricLabelRow}>
+            <Icon color={colors.brandPrimary} name="activity" size={iconSizes.sm} />
+            <Text style={styles.metricLabel}>Workouts</Text>
+          </View>
+          <Text style={styles.metricValue}>{completedActivities.length}</Text>
+        </View>
+      </View>
+
+      {/* Outlined Green Start Activity CTA */}
       <Button
         label="Start activity"
         leadingIcon="play"
         onPress={onOpenActivity}
         testID="home-quick-start"
-        variant="primary"
+        variant="secondaryOutline"
       />
 
-      {/* Clean hairline list section */}
+      {/* Overview Section */}
       <View style={styles.section}>
-        <Text style={styles.sectionHeading}>Overview</Text>
-        <View style={styles.listGroup}>
-          <NavRow
+        <Text style={styles.sectionTitle}>Overview</Text>
+        <View style={styles.overviewCard}>
+          <OverviewRow
             accessibilityLabel="Fitness goals"
             icon="target"
             onPress={onOpenGoals}
@@ -202,7 +215,7 @@ export function HomeScreen({
             title="Goals"
           />
           <View style={styles.rowDivider} />
-          <NavRow
+          <OverviewRow
             accessibilityLabel="Recent activities"
             icon="history"
             onPress={onOpenActivityHistory}
@@ -214,7 +227,7 @@ export function HomeScreen({
             title="Recent activities"
           />
           <View style={styles.rowDivider} />
-          <NavRow
+          <OverviewRow
             accessibilityLabel="Challenges"
             icon="challenges"
             onPress={onOpenChallenges}
@@ -228,29 +241,23 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  header: {
+  brandBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    minHeight: 40,
     paddingTop: spacing.xs,
-    minHeight: componentDimensions.headerHeight,
   },
-  greeting: {
-    ...typography.greeting,
+  wordmark: {
+    ...typography.wordmark,
     color: colors.textPrimary,
-    flex: 1,
-    flexShrink: 1,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flexShrink: 0,
+  wordmarkAccent: {
+    color: colors.brandPrimary,
   },
-  iconButton: {
-    width: componentDimensions.avatarSm + 4,
-    height: componentDimensions.avatarSm + 4,
+  settingsBtn: {
+    width: componentDimensions.avatarSm,
+    height: componentDimensions.avatarSm,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
@@ -258,26 +265,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroCard: {
-    padding: spacing.xl - 4,
-    gap: spacing.xs,
+  pressed: {
+    opacity: 0.78,
   },
-  heroHeaderRow: {
+  greetingBlock: {
+    marginTop: spacing.xs,
+    marginBottom: 2,
+  },
+  greetingLead: {
+    ...typography.greetingLead,
+    color: colors.textPrimary,
+  },
+  greetingName: {
+    ...typography.greetingName,
+    color: colors.textPrimary,
+  },
+  heroCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    backgroundColor: colors.brandPrimary,
+    borderRadius: radii.heroCard,
+    paddingVertical: spacing.lg,
+    paddingLeft: spacing.lg + 2,
+    paddingRight: spacing.sm,
+    minHeight: 136,
+    overflow: 'hidden',
   },
-  heroLabel: {
-    ...typography.label,
+  heroLeft: {
+    flex: 1.15,
+    justifyContent: 'center',
+  },
+  heroEyebrow: {
+    ...typography.eyebrow,
     color: colors.textInverse,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
   },
   heroMetricRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: spacing.xs,
+    gap: 5,
     marginVertical: 2,
   },
   heroValue: {
@@ -285,45 +310,68 @@ const styles = StyleSheet.create({
     color: colors.textInverse,
   },
   heroUnit: {
-    ...typography.sectionTitle,
+    ...typography.heroUnit,
     color: colors.textInverse,
-    fontStyle: 'italic',
   },
-  heroCaption: {
-    ...typography.label,
+  heroCount: {
+    fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 13,
+    lineHeight: 17,
     color: colors.textInverse,
-    marginTop: spacing.xs,
-    opacity: 0.85,
+    marginTop: 2,
   },
-  kpiStrip: {
+  heroDivider: {
+    width: 1.5,
+    height: 78,
+    backgroundColor: 'rgba(8, 11, 9, 0.22)',
+    marginHorizontal: spacing.sm,
+  },
+  heroVisual: {
+    flex: 1,
+    height: 100,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  speedLines: {
+    position: 'absolute',
+    left: 0,
+    gap: 10,
+    justifyContent: 'center',
+  },
+  speedLine: {
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: colors.textInverse,
+  },
+  runnerWrap: {
+    marginRight: -6,
+  },
+  metricRow: {
+    flexDirection: 'row',
+    gap: componentDimensions.gridGutter,
+  },
+  metricCard: {
+    flex: 1,
     backgroundColor: colors.surfaceCard,
     borderWidth: componentDimensions.cardBorderWidth,
     borderColor: colors.borderSubtle,
     borderRadius: radii.card,
-    paddingVertical: spacing.md,
-  },
-  kpiCell: {
-    flex: 1,
     paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
+    paddingVertical: spacing.md + 2,
+    gap: spacing.sm,
   },
-  kpiLabelRow: {
+  metricLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 6,
   },
-  kpiDivider: {
-    width: 1,
-    alignSelf: 'stretch',
-    backgroundColor: colors.borderSubtle,
-  },
-  statLabel: {
+  metricLabel: {
     ...typography.caption,
     color: colors.textSecondary,
   },
-  statValue: {
+  metricValue: {
     ...typography.statValue,
     color: colors.textPrimary,
   },
@@ -331,51 +379,48 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
-  sectionHeading: {
+  sectionTitle: {
     ...typography.sectionTitle,
     color: colors.textPrimary,
     paddingHorizontal: 2,
   },
-  listGroup: {
+  overviewCard: {
     backgroundColor: colors.surfaceCard,
     borderWidth: componentDimensions.cardBorderWidth,
     borderColor: colors.borderSubtle,
     borderRadius: radii.card,
     overflow: 'hidden',
   },
-  navRow: {
+  overviewRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md + 3,
+    paddingVertical: spacing.md + 2,
     gap: spacing.md,
   },
-  navRowPressed: {
+  overviewRowPressed: {
     backgroundColor: colors.surfaceElevated,
   },
-  navIconWrap: {
-    width: componentDimensions.iconBadgeSm,
-    height: componentDimensions.iconBadgeSm,
-    borderRadius: radii.sm,
-    backgroundColor: colors.brandTint,
+  overviewIconWrap: {
+    width: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  navText: {
+  overviewText: {
     flex: 1,
     gap: 2,
   },
-  navTitle: {
+  overviewTitle: {
     ...typography.cardTitle,
     color: colors.textPrimary,
   },
-  navSubtitle: {
+  overviewSubtitle: {
     ...typography.label,
     color: colors.textSecondary,
   },
   rowDivider: {
     height: 1,
     backgroundColor: colors.borderSubtle,
-    marginLeft: spacing.lg + componentDimensions.iconBadgeSm + spacing.md,
+    marginHorizontal: spacing.lg,
   },
 });

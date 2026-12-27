@@ -114,6 +114,7 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
             onOpenGoals={() => navigation.navigate('Goals')}
             onOpenNotifications={() => navigation.navigate('Notifications')}
             onOpenProfile={() => setActiveTab('Profile')}
+            onOpenSettings={() => navigation.navigate('Settings')}
           />
         );
     }
@@ -187,6 +188,7 @@ export function RootNavigator(): React.JSX.Element {
               <SettingsScreen
                 onBack={() => navigation.goBack()}
                 onOpenEditProfile={() => navigation.navigate('EditProfile')}
+                onOpenNotifications={() => navigation.navigate('Notifications')}
                 onOpenPrivacy={() => navigation.navigate('Privacy')}
               />
             )}
