@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import type {
   ActivityDomainRecord,
   ActivityHistoryFilter,
@@ -11,6 +12,13 @@ import { LocalActivityRepository } from '../../services/storage/localActivityRep
 import { LocalGpsPointRepository } from '../../services/storage/localGpsPointRepository';
 import { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
+import { ActivitySyncApi } from '../../services/sync/activitySyncApi';
+import { ActivitySyncService } from '../../services/sync/activitySyncService';
+import { SyncCoordinator } from '../../services/sync/syncCoordinator';
+import {
+  SyncQueueRepository,
+  type SyncOutboxJob,
+} from '../../services/sync/syncQueueRepository';
 import type { ActivityDetailViewModel } from './activityDetailsDomain';
 import type { PersonalRecordCandidate } from './performanceFoundation';
 import { useAuth } from '../auth/AuthContext';
@@ -18,6 +26,7 @@ import { useAuth } from '../auth/AuthContext';
 const EMPTY_SYNC_SUMMARY: SyncQueueSummary = {
   pending: 0,
   uploading: 0,
+  retryWait: 0,
   failed: 0,
   conflict: 0,
   totalUnsynced: 0,
@@ -28,8 +37,14 @@ export interface ActivityDataContextValue {
   syncSummary: SyncQueueSummary;
   interruptedSession: LocalActiveSessionRecord | null;
   isLoading: boolean;
+  isSyncing: boolean;
+  isOffline: boolean;
+  lastSyncError: string | null;
   loadError: string | null;
   refresh: (filter?: ActivityHistoryFilter) => Promise<void>;
+  syncNow: () => Promise<void>;
+  retrySyncForActivity: (activityId: string) => Promise<void>;
+  getLatestSyncJob: (activityId: string) => Promise<SyncOutboxJob | null>;
   listFiltered: (filter: ActivityHistoryFilter) => Promise<ActivityDomainRecord[]>;
   loadActivityDetail: (activityId: string) => Promise<ActivityDetailViewModel | null>;
   loadPersonalRecordCandidates: () => Promise<PersonalRecordCandidate[]>;
@@ -37,6 +52,7 @@ export interface ActivityDataContextValue {
     activityRepo: LocalActivityRepository;
     gpsPointRepo: LocalGpsPointRepository;
     indoorRepo: LocalIndoorRepository;
+    syncQueueRepo: SyncQueueRepository;
   }>;
 }
 
@@ -47,28 +63,43 @@ export function ActivityDataProvider({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const { user, status } = useAuth();
+  const { user, status, getApiClient } = useAuth();
   const dbRef = useRef<SqliteExecutor | null>(null);
   const repoRef = useRef<LocalActivityRepository | null>(null);
   const gpsRepoRef = useRef<LocalGpsPointRepository | null>(null);
   const indoorRepoRef = useRef<LocalIndoorRepository | null>(null);
+  const syncQueueRepoRef = useRef<SyncQueueRepository | null>(null);
+  const coordinatorRef = useRef<SyncCoordinator | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
+
+  activeUserIdRef.current = status === 'authenticated' && user?.id ? user.id : null;
 
   const [activities, setActivities] = useState<ActivityDomainRecord[]>([]);
   const [syncSummary, setSyncSummary] = useState<SyncQueueSummary>(EMPTY_SYNC_SUMMARY);
   const [interruptedSession, setInterruptedSession] = useState<LocalActiveSessionRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const ensureRepositories = useCallback(async (): Promise<{
     activityRepo: LocalActivityRepository;
     gpsPointRepo: LocalGpsPointRepository;
     indoorRepo: LocalIndoorRepository;
+    syncQueueRepo: SyncQueueRepository;
   }> => {
-    if (repoRef.current && gpsRepoRef.current && indoorRepoRef.current) {
+    if (
+      repoRef.current &&
+      gpsRepoRef.current &&
+      indoorRepoRef.current &&
+      syncQueueRepoRef.current
+    ) {
       return {
         activityRepo: repoRef.current,
         gpsPointRepo: gpsRepoRef.current,
         indoorRepo: indoorRepoRef.current,
+        syncQueueRepo: syncQueueRepoRef.current,
       };
     }
     const db = await openLocalDatabase();
@@ -76,11 +107,35 @@ export function ActivityDataProvider({
     const activityRepo = new LocalActivityRepository(db);
     const gpsPointRepo = new LocalGpsPointRepository(db);
     const indoorRepo = new LocalIndoorRepository(db);
+    const syncQueueRepo = new SyncQueueRepository(db);
     repoRef.current = activityRepo;
     gpsRepoRef.current = gpsPointRepo;
     indoorRepoRef.current = indoorRepo;
-    return { activityRepo, gpsPointRepo, indoorRepo };
+    syncQueueRepoRef.current = syncQueueRepo;
+    return { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo };
   }, []);
+
+  const ensureCoordinator = useCallback(async (): Promise<SyncCoordinator> => {
+    if (coordinatorRef.current) {
+      return coordinatorRef.current;
+    }
+    const { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo } = await ensureRepositories();
+    const api = new ActivitySyncApi(getApiClient());
+    const service = new ActivitySyncService(
+      syncQueueRepo,
+      activityRepo,
+      gpsPointRepo,
+      indoorRepo,
+      api,
+    );
+    const coordinator = new SyncCoordinator(
+      syncQueueRepo,
+      service,
+      () => activeUserIdRef.current,
+    );
+    coordinatorRef.current = coordinator;
+    return coordinator;
+  }, [ensureRepositories, getApiClient]);
 
   useEffect(() => {
     return () => {
@@ -89,6 +144,8 @@ export function ActivityDataProvider({
       repoRef.current = null;
       gpsRepoRef.current = null;
       indoorRepoRef.current = null;
+      syncQueueRepoRef.current = null;
+      coordinatorRef.current = null;
       void db?.closeAsync().catch(() => undefined);
     };
   }, []);
@@ -99,6 +156,8 @@ export function ActivityDataProvider({
         setActivities([]);
         setSyncSummary(EMPTY_SYNC_SUMMARY);
         setInterruptedSession(null);
+        setLastSyncError(null);
+        setIsOffline(false);
         setLoadError(null);
         return;
       }
@@ -106,11 +165,11 @@ export function ActivityDataProvider({
       setIsLoading(true);
       setLoadError(null);
       try {
-        const { activityRepo: repo } = await ensureRepositories();
+        const { activityRepo: repo, syncQueueRepo } = await ensureRepositories();
         const recovery = await repo.recoverInterruptedState(user.id);
         const [rows, summary] = await Promise.all([
           repo.listActivities(user.id, filter),
-          repo.getSyncQueueSummary(user.id),
+          syncQueueRepo.getSummary(user.id),
         ]);
         setInterruptedSession(recovery.interruptedSession);
         setActivities(rows);
@@ -123,6 +182,67 @@ export function ActivityDataProvider({
       } finally {
         setIsLoading(false);
       }
+    },
+    [ensureRepositories, status, user?.id],
+  );
+
+  const syncNow = useCallback(async (): Promise<void> => {
+    if (status !== 'authenticated' || !user?.id) {
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const coordinator = await ensureCoordinator();
+      const report = await coordinator.syncNow();
+      setSyncSummary(report.summary);
+      setIsOffline(report.offlinePaused);
+      setLastSyncError(report.lastError);
+      const { activityRepo } = await ensureRepositories();
+      const rows = await activityRepo.listActivities(user.id);
+      setActivities(rows);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Synchronization failed.';
+      logger.error('Sync pass failed', { error: msg });
+      setLastSyncError('Unable to sync right now. Saved workouts remain on this device.');
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [ensureCoordinator, ensureRepositories, status, user?.id]);
+
+  const retrySyncForActivity = useCallback(
+    async (activityId: string): Promise<void> => {
+      if (status !== 'authenticated' || !user?.id) {
+        return;
+      }
+      const { syncQueueRepo } = await ensureRepositories();
+      const job = await syncQueueRepo.getLatestJobForActivity(user.id, activityId);
+      if (!job) {
+        return;
+      }
+      setIsSyncing(true);
+      try {
+        const coordinator = await ensureCoordinator();
+        const report = await coordinator.retryJob(job.opUuid);
+        setSyncSummary(report.summary);
+        setIsOffline(report.offlinePaused);
+        setLastSyncError(report.lastError);
+        const { activityRepo } = await ensureRepositories();
+        const rows = await activityRepo.listActivities(user.id);
+        setActivities(rows);
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [ensureCoordinator, ensureRepositories, status, user?.id],
+  );
+
+  const getLatestSyncJob = useCallback(
+    async (activityId: string): Promise<SyncOutboxJob | null> => {
+      if (status !== 'authenticated' || !user?.id) {
+        return null;
+      }
+      const { syncQueueRepo } = await ensureRepositories();
+      return syncQueueRepo.getLatestJobForActivity(user.id, activityId);
     },
     [ensureRepositories, status, user?.id],
   );
@@ -160,8 +280,25 @@ export function ActivityDataProvider({
   }, [ensureRepositories, status, user?.id]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refresh().then(() => {
+      if (status === 'authenticated' && user?.id) {
+        void syncNow();
+      }
+    });
+  }, [refresh, status, syncNow, user?.id]);
+
+  // Trigger foreground sync when app returns to active state (no extra native deps).
+  useEffect(() => {
+    if (status !== 'authenticated' || !user?.id) {
+      return;
+    }
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncNow();
+      }
+    });
+    return () => sub.remove();
+  }, [status, syncNow, user?.id]);
 
   const value = useMemo<ActivityDataContextValue>(
     () => ({
@@ -169,8 +306,14 @@ export function ActivityDataProvider({
       syncSummary,
       interruptedSession,
       isLoading,
+      isSyncing,
+      isOffline,
+      lastSyncError,
       loadError,
       refresh,
+      syncNow,
+      retrySyncForActivity,
+      getLatestSyncJob,
       listFiltered,
       loadActivityDetail,
       loadPersonalRecordCandidates,
@@ -179,13 +322,19 @@ export function ActivityDataProvider({
     [
       activities,
       ensureRepositories,
+      getLatestSyncJob,
       interruptedSession,
       isLoading,
+      isOffline,
+      isSyncing,
+      lastSyncError,
       listFiltered,
       loadActivityDetail,
       loadError,
       loadPersonalRecordCandidates,
       refresh,
+      retrySyncForActivity,
+      syncNow,
       syncSummary,
     ],
   );

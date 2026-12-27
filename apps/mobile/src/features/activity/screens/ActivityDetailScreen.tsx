@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { ActivitySyncStatus } from '@lft-strava/shared';
 import {
   Badge,
+  Button,
   Card,
   EmptyState,
   ErrorState,
   LoadingState,
   ScreenContainer,
   ScreenHeader,
-  type BadgeTone,
 } from '../../../components';
+import { resolveSyncDisplayInfo } from '../../../services/sync/syncStatusManager';
+import type { SyncOutboxJob } from '../../../services/sync/syncQueueRepository';
 import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useActivityData } from '../ActivityDataContext';
@@ -18,7 +19,6 @@ import type { ActivityDetailViewModel } from '../activityDetailsDomain';
 import {
   formatActivityDateTimeRange,
   formatSportLabel,
-  formatSyncStatusLabel,
   formatVisibilityLabel,
 } from '../activityFormatters';
 import {
@@ -32,15 +32,6 @@ export interface ActivityDetailScreenProps {
   onBack: () => void;
 }
 
-const SYNC_TONE: Record<ActivitySyncStatus, BadgeTone> = {
-  local_only: 'neutral',
-  pending: 'warning',
-  uploading: 'info',
-  synced: 'brand',
-  failed: 'error',
-  conflict: 'error',
-};
-
 /**
  * Persisted Activity Detail screen (UI-desing/Activity details.png) supporting all 6 sports.
  * Loads strictly from SQLite via LocalActivityDetailRepository — never transient nav params.
@@ -50,9 +41,11 @@ export function ActivityDetailScreen({
   onBack,
 }: ActivityDetailScreenProps): React.JSX.Element {
   const { distanceUnit, reduceMotion } = useAppPreferences();
-  const { loadActivityDetail } = useActivityData();
+  const { loadActivityDetail, getLatestSyncJob, retrySyncForActivity, isSyncing } =
+    useActivityData();
 
   const [detail, setDetail] = useState<ActivityDetailViewModel | null>(null);
+  const [syncJob, setSyncJob] = useState<SyncOutboxJob | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,8 +53,12 @@ export function ActivityDetailScreen({
     setLoading(true);
     setError(null);
     try {
-      const result = await loadActivityDetail(activityId);
+      const [result, latestJob] = await Promise.all([
+        loadActivityDetail(activityId),
+        getLatestSyncJob(activityId),
+      ]);
       setDetail(result);
+      setSyncJob(latestJob);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unable to load persisted activity details.',
@@ -69,7 +66,12 @@ export function ActivityDetailScreen({
     } finally {
       setLoading(false);
     }
-  }, [activityId, loadActivityDetail]);
+  }, [activityId, getLatestSyncJob, loadActivityDetail]);
+
+  const handleRetrySync = useCallback(async () => {
+    await retrySyncForActivity(activityId);
+    await load();
+  }, [activityId, load, retrySyncForActivity]);
 
   useEffect(() => {
     void load();
@@ -113,6 +115,12 @@ export function ActivityDetailScreen({
   }
 
   const { activity } = detail;
+  const syncInfo = resolveSyncDisplayInfo({
+    activitySyncStatus: activity.syncStatus,
+    queueState: syncJob?.state,
+    errorMessage: syncJob?.lastErrorMessage,
+    nextRetryAtUtc: syncJob?.nextRetryAtUtc,
+  });
   const dateTimes = formatActivityDateTimeRange(
     activity.startedAtUtc,
     activity.endedAtUtc,
@@ -129,16 +137,31 @@ export function ActivityDetailScreen({
       />
 
       <View style={styles.badgeRow}>
-        <Badge
-          label={formatSyncStatusLabel(activity.syncStatus)}
-          tone={SYNC_TONE[activity.syncStatus]}
-        />
+        <Badge label={syncInfo.label} tone={syncInfo.tone} />
         <Badge
           label={formatVisibilityLabel(activity.visibility)}
           tone="neutral"
         />
         <Badge label={`v${activity.version}`} tone="neutral" />
       </View>
+
+      {syncInfo.state !== 'synced' && syncInfo.state !== 'local_only' ? (
+        <Card style={styles.notesCard}>
+          <View style={styles.syncHeaderRow}>
+            <Text style={styles.notesTitle}>Synchronization</Text>
+            {syncInfo.canRetry ? (
+              <Button
+                compact
+                disabled={isSyncing}
+                label={isSyncing ? 'Syncing' : 'Retry sync'}
+                onPress={() => void handleRetrySync()}
+                variant="secondaryDark"
+              />
+            ) : null}
+          </View>
+          <Text style={styles.notesBody}>{syncInfo.explanation}</Text>
+        </Card>
+      ) : null}
 
       {detail.kind === 'outdoor' ? (
         <OutdoorDetailSection detail={detail} distanceUnit={distanceUnit} />
@@ -163,6 +186,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.xs,
+  },
+  syncHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   notesCard: {
     gap: spacing.xs,

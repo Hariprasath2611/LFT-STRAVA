@@ -55,7 +55,17 @@ export function ActivityHistoryScreen({
   onOpenDetail,
 }: ActivityHistoryScreenProps): React.JSX.Element {
   const { distanceUnit, reduceMotion } = useAppPreferences();
-  const { syncSummary, isLoading, loadError, refresh, listFiltered } = useActivityData();
+  const {
+    syncSummary,
+    isLoading,
+    isSyncing,
+    isOffline,
+    lastSyncError,
+    loadError,
+    refresh,
+    syncNow,
+    listFiltered,
+  } = useActivityData();
   const [sportFilter, setSportFilter] = useState<HistorySportFilter>('all');
   const [items, setItems] = useState<ActivityDomainRecord[]>([]);
   const [filterError, setFilterError] = useState<string | null>(null);
@@ -133,13 +143,40 @@ export function ActivityHistoryScreen({
 
       <View style={styles.syncRow}>
         <Badge
-          label={`Sync queue: ${syncSummary.totalUnsynced} pending`}
-          tone={syncSummary.failed > 0 || syncSummary.conflict > 0 ? 'error' : syncSummary.totalUnsynced > 0 ? 'warning' : 'neutral'}
+          label={
+            isSyncing
+              ? 'Syncing...'
+              : isOffline
+                ? `Offline · ${syncSummary.totalUnsynced} queued`
+                : `Sync queue: ${syncSummary.totalUnsynced} pending`
+          }
+          tone={
+            isSyncing
+              ? 'info'
+              : syncSummary.failed > 0 || syncSummary.conflict > 0
+                ? 'error'
+                : syncSummary.totalUnsynced > 0 || isOffline
+                  ? 'warning'
+                  : 'neutral'
+          }
         />
+        {syncSummary.totalUnsynced > 0 || isOffline ? (
+          <Button
+            compact
+            disabled={isSyncing}
+            label={isSyncing ? 'Syncing' : 'Sync now'}
+            onPress={() => void syncNow()}
+            variant="secondaryDark"
+          />
+        ) : null}
         <Text style={styles.syncNote}>
-          {syncSummary.totalUnsynced > 0
-            ? 'Unsynced workouts stay safely on this device.'
-            : 'No local offline workouts queued.'}
+          {isOffline
+            ? 'No server connection. Saved workouts remain safe on this device.'
+            : lastSyncError
+              ? lastSyncError
+              : syncSummary.totalUnsynced > 0
+                ? 'Unsynced workouts stay safely on this device.'
+                : 'All completed workouts are synchronized.'}
         </Text>
       </View>
 

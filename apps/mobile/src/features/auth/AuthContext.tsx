@@ -25,6 +25,7 @@ export interface AuthContextValue {
   isBusy: boolean;
   providers: OAuthProvidersStatus;
   clearError: () => void;
+  getApiClient: () => AuthApiClient;
   login: (email: string, password: string) => Promise<void>;
   register: (fullName: string, email: string, password: string) => Promise<void>;
   loginWithOAuth: (provider: OAuthProvider) => Promise<void>;
@@ -264,6 +265,8 @@ export function AuthProvider({
     }
   }, []);
 
+  const getApiClient = useCallback((): AuthApiClient => apiClientRef.current!, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -273,6 +276,7 @@ export function AuthProvider({
       isBusy,
       providers,
       clearError,
+      getApiClient,
       login,
       register,
       loginWithOAuth,
@@ -284,6 +288,7 @@ export function AuthProvider({
       clearError,
       error,
       forgotPassword,
+      getApiClient,
       isBusy,
       login,
       loginWithOAuth,
