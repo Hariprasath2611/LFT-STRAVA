@@ -20,6 +20,7 @@ export type AppStackParamList = {
   Privacy: undefined;
   EditProfile: undefined;
   ActivityHistory: undefined;
+  ActivityDetail: { activityId: string };
 };
 
 export type ProtectedRouteName = keyof AppStackParamList;

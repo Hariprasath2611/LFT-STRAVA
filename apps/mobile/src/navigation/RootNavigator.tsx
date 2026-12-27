@@ -7,6 +7,7 @@ import {
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomTabBar, type MainTabKey } from '../components/BottomTabBar';
+import { ActivityDetailScreen } from '../features/activity/screens/ActivityDetailScreen';
 import { ActivityHistoryScreen } from '../features/activity/screens/ActivityHistoryScreen';
 import { ActivityOverviewScreen } from '../features/activity/screens/ActivityOverviewScreen';
 import { useAuth } from '../features/auth/AuthContext';
@@ -209,6 +210,17 @@ export function RootNavigator(): React.JSX.Element {
                 onOpenActivity={() =>
                   navigation.navigate('MainTabs', { initialTab: 'Activity' })
                 }
+                onOpenDetail={(activityId) =>
+                  navigation.navigate('ActivityDetail', { activityId })
+                }
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="ActivityDetail">
+            {({ navigation, route }) => (
+              <ActivityDetailScreen
+                activityId={route.params.activityId}
+                onBack={() => navigation.goBack()}
               />
             )}
           </AppStack.Screen>

@@ -2,9 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   ALL_ACTIVITIES,
-  formatDurationSeconds,
-  metersToKilometers,
-  metersToMiles,
   type ActivityDomainRecord,
   type ActivitySyncStatus,
   type ActivityType,
@@ -15,6 +12,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  Icon,
   LoadingState,
   ScreenContainer,
   ScreenHeader,
@@ -23,22 +21,20 @@ import {
 import { colors, spacing, typography } from '../../../theme/tokens';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useActivityData } from '../ActivityDataContext';
+import {
+  formatActivityDuration,
+  formatDistanceValue,
+  formatSportLabel,
+  formatSyncStatusLabel,
+} from '../activityFormatters';
 
 export interface ActivityHistoryScreenProps {
   onBack: () => void;
   onOpenActivity: () => void;
+  onOpenDetail: (activityId: string) => void;
 }
 
 type HistorySportFilter = 'all' | ActivityType;
-
-const SPORT_LABELS: Record<ActivityType, string> = {
-  running: 'Running',
-  walking: 'Walking',
-  cycling: 'Cycling',
-  hiking: 'Hiking',
-  gym: 'Gym',
-  swimming: 'Swimming',
-};
 
 const SYNC_BADGE_TONE: Record<ActivitySyncStatus, BadgeTone> = {
   local_only: 'neutral',
@@ -49,30 +45,14 @@ const SYNC_BADGE_TONE: Record<ActivitySyncStatus, BadgeTone> = {
   conflict: 'error',
 };
 
-function formatSyncLabel(status: ActivitySyncStatus): string {
-  switch (status) {
-    case 'local_only':
-      return 'Local only';
-    case 'pending':
-      return 'Sync pending';
-    case 'uploading':
-      return 'Uploading';
-    case 'synced':
-      return 'Synced';
-    case 'failed':
-      return 'Sync failed';
-    case 'conflict':
-      return 'Conflict';
-  }
-}
-
 /**
  * Connected to real local SQLite repository (LocalActivityRepository).
- * Displays zero fabricated workouts — genuine empty state when no rows exist.
+ * Tapping any activity opens its persisted ActivityDetailScreen.
  */
 export function ActivityHistoryScreen({
   onBack,
   onOpenActivity,
+  onOpenDetail,
 }: ActivityHistoryScreenProps): React.JSX.Element {
   const { distanceUnit, reduceMotion } = useAppPreferences();
   const { syncSummary, isLoading, loadError, refresh, listFiltered } = useActivityData();
@@ -144,7 +124,7 @@ export function ActivityHistoryScreen({
           <Button
             compact
             key={sport}
-            label={SPORT_LABELS[sport]}
+            label={formatSportLabel(sport)}
             onPress={() => setSportFilter(sport)}
             variant={sportFilter === sport ? 'primary' : 'secondaryDark'}
           />
@@ -176,8 +156,8 @@ export function ActivityHistoryScreen({
           actionLabel="Choose an activity"
           description={
             sportFilter === 'all'
-              ? 'No activities saved locally yet. Recording engines connect in subsequent milestones.'
-              : `No ${SPORT_LABELS[sportFilter].toLowerCase()} activities saved locally yet.`
+              ? 'No activities saved locally yet. Record an activity to view its history and details.'
+              : `No ${formatSportLabel(sportFilter).toLowerCase()} activities saved locally yet.`
           }
           icon="activity"
           onAction={onOpenActivity}
@@ -186,21 +166,31 @@ export function ActivityHistoryScreen({
       ) : (
         <View style={styles.list}>
           {items.map((activity) => (
-            <Card key={activity.id} style={styles.itemCard}>
+            <Card
+              accessibilityLabel={`Open details for ${activity.title}`}
+              key={activity.id}
+              onPress={() => onOpenDetail(activity.id)}
+              style={styles.itemCard}
+            >
               <View style={styles.itemHeader}>
                 <Text numberOfLines={1} style={styles.itemTitle}>
                   {activity.title}
                 </Text>
-                <Badge label={formatSyncLabel(activity.syncStatus)} tone={SYNC_BADGE_TONE[activity.syncStatus]} />
+                <Badge
+                  label={formatSyncStatusLabel(activity.syncStatus)}
+                  tone={SYNC_BADGE_TONE[activity.syncStatus]}
+                />
+                <Icon color={colors.textSecondary} name="chevronRight" size={18} />
               </View>
               <Text style={styles.itemMeta}>
-                {SPORT_LABELS[activity.sportType]} · {activity.localDate} · {formatDurationSeconds(activity.durationSeconds)}
+                {formatSportLabel(activity.sportType)} · {activity.localDate} ·{' '}
+                {formatActivityDuration(activity.durationSeconds)}
                 {activity.sportType === 'gym'
                   ? ` · ${activity.metadata.exerciseCount ?? 0} ex · ${activity.metadata.setCount ?? 0} sets`
                   : activity.sportType === 'swimming'
-                    ? ` · ${activity.metadata.lapCount ?? 0} laps · ${Math.round(activity.distanceMeters)} m`
+                    ? ` · ${activity.metadata.lapCount ?? 0} laps · ${activity.metadata.poolLengthValue ?? '—'} ${activity.metadata.poolLengthUnit ?? 'm'}`
                     : activity.distanceMeters > 0
-                      ? ` · ${(distanceUnit === 'mi' ? metersToMiles(activity.distanceMeters) : metersToKilometers(activity.distanceMeters)).toFixed(2)} ${distanceUnit}`
+                      ? ` · ${formatDistanceValue(activity.distanceMeters, distanceUnit)}`
                       : ''}
               </Text>
               <View style={styles.badgeRow}>
