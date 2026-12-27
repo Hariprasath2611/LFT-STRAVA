@@ -15,6 +15,8 @@ jest.mock('react-native', () => ({
   View: 'View',
 }));
 
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'MaterialCommunityIcons');
+
 import { getInitials } from '../src/components/Avatar';
 import { clampProgress } from '../src/components/ProgressBar';
 import { DEFAULT_OFFLINE_MESSAGE } from '../src/components/StateViews';

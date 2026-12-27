@@ -37,7 +37,7 @@ describe('Activity Details UI & navigation contract checks', () => {
     expect(sectionsSrc).not.toContain('react-native-maps');
     expect(sectionsSrc).not.toContain('google-maps');
     expect(sectionsSrc).not.toContain('@rnmapbox');
-    expect(sectionsSrc).toContain('MapAdapter pending (ADR-009)');
+    expect(sectionsSrc).toContain('Route map coming soon');
     expect(sectionsSrc).toContain('No route data');
     expect(sectionsSrc).toContain('Bodyweight');
     expect(sectionsSrc).toContain('s.weightUnit');
