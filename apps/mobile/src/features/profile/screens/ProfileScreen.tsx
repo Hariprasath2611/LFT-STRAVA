@@ -4,20 +4,16 @@ import {
   Avatar,
   Badge,
   Button,
-  Card,
   Icon,
   ScreenContainer,
-  ScreenHeader,
   type IconName,
 } from '../../../components';
 import {
   colors,
-  componentDimensions,
   fontFamilies,
   iconSizes,
   radii,
   spacing,
-  typography,
 } from '../../../theme/tokens';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
@@ -48,7 +44,7 @@ function ProfileNavRow({
       style={({ pressed }) => [styles.navRow, pressed && styles.navRowPressed]}
     >
       <View style={styles.navIconWrap}>
-        <Icon color={colors.brandPrimary} name={icon} size={iconSizes.md} />
+        <Icon active color={colors.brandPrimary} name={icon} size={22} />
       </View>
       <View style={styles.navText}>
         <Text style={styles.navTitle}>{title}</Text>
@@ -56,14 +52,14 @@ function ProfileNavRow({
           {subtitle}
         </Text>
       </View>
-      <Icon color={colors.textSecondary} name="chevronRight" size={iconSizes.md} />
+      <Icon color={colors.textSecondary} name="chevronRight" size={18} />
     </Pressable>
   );
 }
 
 /**
- * Profile screen using real AuthContext user summary.
- * Zero fabricated activity totals or follower counts.
+ * Profile screen aligned to the compact Home visual system.
+ * Uses real AuthContext user summary; zero fabricated activity totals or follower counts.
  */
 export function ProfileScreen({
   onOpenSettings,
@@ -79,24 +75,32 @@ export function ProfileScreen({
   const username = user?.username ?? 'athlete';
 
   return (
-    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-profile">
-      <ScreenHeader
-        rightSlot={
-          <Pressable
-            accessibilityLabel="Open settings"
-            accessibilityRole="button"
-            hitSlop={6}
-            onPress={onOpenSettings}
-            style={styles.gearButton}
-            testID="profile-settings-btn"
-          >
-            <Icon color={colors.textPrimary} name="settings" size={iconSizes.md} />
-          </Pressable>
-        }
-        title={displayName}
-      />
+    <ScreenContainer
+      contentStyle={styles.scrollContent}
+      motif="none"
+      reduceMotion={reduceMotion}
+      scroll
+      testID="screen-profile"
+    >
+      {/* Compact Header matching Home */}
+      <View style={styles.headerRow}>
+        <Text numberOfLines={1} style={styles.title}>
+          {displayName}
+        </Text>
+        <Pressable
+          accessibilityLabel="Open settings"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onOpenSettings}
+          style={({ pressed }) => [styles.gearButton, pressed && styles.pressed]}
+          testID="profile-settings-btn"
+        >
+          <Icon color={colors.textPrimary} name="settings" size={18} />
+        </Pressable>
+      </View>
 
-      <Card style={styles.identityCard}>
+      {/* Compact Identity Card */}
+      <View style={styles.identityCard}>
         <View style={styles.identityRow}>
           <Avatar name={displayName} size="lg" />
           <View style={styles.identityMeta}>
@@ -131,34 +135,37 @@ export function ProfileScreen({
             </Pressable>
           </View>
         ) : null}
-      </Card>
+      </View>
 
-      {/* Symmetrical 2x2 statistics grid */}
-      <View style={styles.statGrid}>
-        <View style={styles.statRow}>
-          <Card style={styles.statCard}>
-            <Text style={styles.statLabel}>Activities</Text>
-            <Text style={styles.statValue}>0</Text>
-          </Card>
-          <Card style={styles.statCard}>
-            <Text style={styles.statLabel}>Distance ({distanceUnit})</Text>
-            <Text style={styles.statValue}>0</Text>
-          </Card>
+      {/* Unified Architectural 2x2 KPI Grid */}
+      <View style={styles.kpiCard}>
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiCell}>
+            <Text style={styles.kpiLabel}>Activities</Text>
+            <Text style={styles.kpiValue}>0</Text>
+          </View>
+          <View style={styles.kpiVDivider} />
+          <View style={styles.kpiCell}>
+            <Text style={styles.kpiLabel}>Distance ({distanceUnit})</Text>
+            <Text style={styles.kpiValue}>0</Text>
+          </View>
         </View>
-        <View style={styles.statRow}>
-          <Card style={styles.statCard}>
-            <Text style={styles.statLabel}>Followers</Text>
-            <Text style={styles.statValue}>—</Text>
-          </Card>
-          <Card style={styles.statCard}>
-            <Text style={styles.statLabel}>Following</Text>
-            <Text style={styles.statValue}>—</Text>
-          </Card>
+        <View style={styles.kpiHDivider} />
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiCell}>
+            <Text style={styles.kpiLabel}>Followers</Text>
+            <Text style={styles.kpiValue}>—</Text>
+          </View>
+          <View style={styles.kpiVDivider} />
+          <View style={styles.kpiCell}>
+            <Text style={styles.kpiLabel}>Following</Text>
+            <Text style={styles.kpiValue}>—</Text>
+          </View>
         </View>
       </View>
 
-      {/* Grouped navigation rows matching Home Overview */}
-      <View style={styles.listGroup}>
+      {/* Compact Navigation List matching Home Overview */}
+      <View style={styles.listCard}>
         <ProfileNavRow
           icon="target"
           onPress={onOpenGoals}
@@ -186,9 +193,30 @@ export function ProfileScreen({
 }
 
 const styles = StyleSheet.create({
+  scrollContent: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
+    gap: 11,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    minHeight: 38,
+    paddingTop: 2,
+  },
+  title: {
+    flex: 1,
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 26,
+    lineHeight: 30,
+    letterSpacing: 0.1,
+    color: colors.textPrimary,
+  },
   gearButton: {
-    width: componentDimensions.avatarSm + 4,
-    height: componentDimensions.avatarSm + 4,
+    width: 34,
+    height: 34,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
@@ -196,110 +224,136 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pressed: {
+    opacity: 0.78,
+  },
   identityCard: {
-    gap: spacing.md,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 12,
   },
   identityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: 12,
   },
   identityMeta: {
     flex: 1,
-    gap: spacing.xs + 2,
+    gap: 6,
   },
   handle: {
-    ...typography.body,
+    fontFamily: fontFamilies.bodyMedium,
+    fontSize: 13.5,
     color: colors.textSecondary,
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.xs,
+    gap: 6,
   },
   verifyRow: {
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle,
-    paddingTop: spacing.sm + 2,
+    paddingTop: 10,
   },
   verifyAction: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: spacing.xs + 2,
+    gap: 6,
     paddingVertical: 2,
   },
   verifyText: {
-    ...typography.label,
     fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 13,
     color: colors.brandPrimary,
   },
-  pressed: {
-    opacity: 0.78,
+  kpiCard: {
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    overflow: 'hidden',
   },
-  statGrid: {
-    gap: componentDimensions.gridGutter,
-  },
-  statRow: {
+  kpiRow: {
     flexDirection: 'row',
-    gap: componentDimensions.gridGutter,
   },
-  statCard: {
+  kpiCell: {
     flex: 1,
-    paddingVertical: spacing.md + 2,
-    gap: spacing.xs,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 4,
   },
-  statLabel: {
-    ...typography.caption,
+  kpiVDivider: {
+    width: 1,
+    backgroundColor: colors.borderSubtle,
+  },
+  kpiHDivider: {
+    height: 1,
+    backgroundColor: colors.borderSubtle,
+  },
+  kpiLabel: {
+    fontFamily: fontFamilies.bodyMedium,
+    fontSize: 12,
+    lineHeight: 16,
     color: colors.textSecondary,
   },
-  statValue: {
-    ...typography.statValue,
+  kpiValue: {
+    fontFamily: fontFamilies.bodyBold,
+    fontSize: 21,
+    lineHeight: 25,
+    fontVariant: ['tabular-nums'],
     color: colors.textPrimary,
   },
-  listGroup: {
+  listCard: {
     backgroundColor: colors.surfaceCard,
-    borderWidth: componentDimensions.cardBorderWidth,
+    borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: radii.card,
+    borderRadius: 15,
     overflow: 'hidden',
   },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md + 2,
-    gap: spacing.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12,
   },
   navRowPressed: {
     backgroundColor: colors.surfaceElevated,
   },
   navIconWrap: {
-    width: componentDimensions.iconBadgeSm,
-    height: componentDimensions.iconBadgeSm,
-    borderRadius: radii.sm,
-    backgroundColor: colors.brandTint,
+    width: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
   navText: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   navTitle: {
-    ...typography.cardTitle,
+    fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 14.5,
+    lineHeight: 19,
     color: colors.textPrimary,
   },
   navSubtitle: {
-    ...typography.label,
+    fontFamily: fontFamilies.bodyRegular,
+    fontSize: 12.5,
+    lineHeight: 17,
     color: colors.textSecondary,
   },
   rowDivider: {
     height: 1,
     backgroundColor: colors.borderSubtle,
-    marginLeft: spacing.lg + componentDimensions.iconBadgeSm + spacing.md,
+    marginHorizontal: 14,
   },
   editBtn: {
-    marginTop: spacing.xs,
+    minHeight: 46,
+    borderRadius: 13,
   },
 });

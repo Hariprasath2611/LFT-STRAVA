@@ -12,7 +12,6 @@ import {
   Card,
   Icon,
   ScreenContainer,
-  ScreenHeader,
   type IconName,
 } from '../../../components';
 import {
@@ -57,8 +56,8 @@ const SPORT_ICONS: Record<ActivityType, IconName> = {
 };
 
 /**
- * Activity Selection screen covering all 6 sports (4 Outdoor GPS + 2 Indoor Manual).
- * Preserves existing selection, recovery, and launch behavior untouched.
+ * Activity Selection screen aligned to the compact Home visual system.
+ * Preserves all six sports, recovery, selection, and recording launch behavior.
  */
 export function ActivityOverviewScreen({
   onOpenHistory,
@@ -144,23 +143,32 @@ export function ActivityOverviewScreen({
   const historySubtitle =
     activities.length > 0
       ? `${activities.length} saved${syncSummary.totalUnsynced > 0 ? ` · ${syncSummary.totalUnsynced} pending` : ''}`
-      : 'Pick a sport to begin';
+      : 'Choose a sport';
 
   return (
-    <ScreenContainer motif="none" reduceMotion={reduceMotion} scroll testID="screen-activity">
-      <ScreenHeader
-        rightSlot={
-          <Button
-            compact
-            label="History"
-            leadingIcon="history"
-            onPress={onOpenHistory}
-            variant="secondaryDark"
-          />
-        }
-        subtitle={historySubtitle}
-        title="Start workout"
-      />
+    <ScreenContainer
+      contentStyle={styles.scrollContent}
+      motif="none"
+      reduceMotion={reduceMotion}
+      scroll
+      testID="screen-activity"
+    >
+      <View style={styles.headerRow}>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>ACTIVITY</Text>
+          <Text style={styles.subtitle}>{historySubtitle}</Text>
+        </View>
+        <Pressable
+          accessibilityLabel="Activity history"
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={onOpenHistory}
+          style={({ pressed }) => [styles.historyPill, pressed && styles.tilePressed]}
+        >
+          <Icon color={colors.textPrimary} name="history" size={iconSizes.sm} />
+          <Text style={styles.historyText}>History</Text>
+        </Pressable>
+      </View>
 
       {interruptedSession ? (
         <Card style={styles.recoveryCard}>
@@ -238,7 +246,7 @@ export function ActivityOverviewScreen({
                     <Icon
                       color={isSelected ? colors.textInverse : colors.textSecondary}
                       name={sportEngine === 'outdoor_gps' ? 'gps' : 'check'}
-                      size={12}
+                      size={11}
                     />
                     <Text style={[styles.tileMeta, isSelected && styles.tileMetaSelected]}>
                       {engineTag}
@@ -281,22 +289,68 @@ export function ActivityOverviewScreen({
 }
 
 const styles = StyleSheet.create({
+  scrollContent: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
+    gap: 10,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingTop: 2,
+  },
+  headerText: {
+    flex: 1,
+    gap: 1,
+  },
+  title: {
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 26,
+    lineHeight: 30,
+    letterSpacing: 0.2,
+    color: colors.textPrimary,
+  },
+  subtitle: {
+    fontFamily: fontFamilies.bodyRegular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textSecondary,
+  },
+  historyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  historyText: {
+    fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 13,
+    color: colors.textPrimary,
+  },
   grid: {
-    gap: componentDimensions.gridGutter + 2,
+    gap: componentDimensions.gridGutter,
+    marginTop: 2,
   },
   gridRow: {
     flexDirection: 'row',
-    gap: componentDimensions.gridGutter + 2,
+    gap: componentDimensions.gridGutter,
   },
   tile: {
     flex: 1,
-    minHeight: 118,
-    borderRadius: radii.card,
-    paddingVertical: spacing.md + 2,
+    minHeight: 112,
+    borderRadius: 16,
+    paddingVertical: 14,
     paddingHorizontal: spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs + 2,
+    gap: 6,
     borderWidth: 1,
   },
   tileUnselected: {
@@ -308,11 +362,11 @@ const styles = StyleSheet.create({
     borderColor: colors.brandPrimary,
   },
   tilePressed: {
-    opacity: 0.88,
+    opacity: 0.86,
   },
   iconCircle: {
-    width: componentDimensions.iconBadgeMd + 2,
-    height: componentDimensions.iconBadgeMd + 2,
+    width: 44,
+    height: 44,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -324,20 +378,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.textInverse,
   },
   tileTitle: {
-    ...typography.cardTitle,
     fontFamily: fontFamilies.displayBold,
     fontSize: 17,
-    lineHeight: 21,
+    lineHeight: 20,
     color: colors.textPrimary,
   },
   tileTitleSelected: {
+    fontFamily: fontFamilies.displayBoldItalic,
     color: colors.textInverse,
   },
   modeChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radii.pill,
   },
@@ -348,8 +402,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8, 11, 9, 0.16)',
   },
   tileMeta: {
-    ...typography.caption,
     fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 11,
+    lineHeight: 14,
     color: colors.textSecondary,
   },
   tileMetaSelected: {
@@ -359,15 +414,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs + 2,
-    paddingVertical: spacing.xs,
+    gap: 6,
+    paddingVertical: 2,
   },
   modeBannerText: {
-    ...typography.label,
+    fontFamily: fontFamilies.bodyMedium,
+    fontSize: 12.5,
     color: colors.textSecondary,
   },
   startButton: {
-    marginTop: spacing.xs,
+    minHeight: 46,
+    borderRadius: 13,
   },
   recoveryCard: {
     borderColor: colors.statusWarning,
