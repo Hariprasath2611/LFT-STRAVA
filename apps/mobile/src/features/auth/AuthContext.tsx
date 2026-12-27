@@ -22,9 +22,9 @@ import {
 import { FirebaseAuthServiceError } from '../../services/auth/firebaseErrors';
 import {
   unconfiguredAppleFirebaseOAuthAdapter,
-  unconfiguredGoogleFirebaseOAuthAdapter,
   type FirebaseMobileOAuthAdapter,
 } from '../../services/auth/firebaseOAuthAdapters';
+import { createNitroGoogleOAuthAdapter } from '../../services/auth/nitroGoogleOAuthAdapter';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'authenticated';
 
@@ -43,6 +43,7 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (fullName: string, email: string, password: string) => Promise<void>;
   loginWithOAuth: (provider: OAuthProvider) => Promise<void>;
+  linkOAuthAccount: (provider: OAuthProvider) => Promise<void>;
   forgotPassword: (email: string) => Promise<string>;
   resendVerificationEmail: () => Promise<string>;
   logout: () => Promise<void>;
@@ -101,9 +102,16 @@ export interface AuthProviderProps {
 export function AuthProvider({
   children,
   firebaseAuthService,
-  googleAdapter = unconfiguredGoogleFirebaseOAuthAdapter,
+  googleAdapter,
   appleAdapter = unconfiguredAppleFirebaseOAuthAdapter,
 }: AuthProviderProps): React.JSX.Element {
+  const defaultGoogleAdapterRef = useRef<
+    (FirebaseMobileOAuthAdapter & { signOutNative?: () => Promise<void> }) | null
+  >(null);
+  if (!defaultGoogleAdapterRef.current) {
+    defaultGoogleAdapterRef.current = createNitroGoogleOAuthAdapter();
+  }
+  const resolvedGoogleAdapter = googleAdapter ?? defaultGoogleAdapterRef.current;
   const authServiceRef = useRef<FirebaseAuthService | null>(firebaseAuthService ?? null);
   if (!authServiceRef.current) {
     authServiceRef.current = createFirebaseAuthService();
@@ -120,7 +128,7 @@ export function AuthProvider({
     provider: 'firebase',
     firebaseConfigured,
     emailPasswordEnabled: true,
-    googleConfigured: googleAdapter.isConfigured,
+    googleConfigured: resolvedGoogleAdapter.isConfigured,
     appleConfigured: appleAdapter.isConfigured,
   });
 
@@ -175,7 +183,7 @@ export function AuthProvider({
           setProviders({
             ...res,
             firebaseConfigured: firebaseConfigured && res.firebaseConfigured,
-            googleConfigured: googleAdapter.isConfigured,
+            googleConfigured: resolvedGoogleAdapter.isConfigured,
             appleConfigured: appleAdapter.isConfigured,
           });
         }
@@ -197,7 +205,7 @@ export function AuthProvider({
       active = false;
       unsubscribe();
     };
-  }, [appleAdapter.isConfigured, authService, firebaseConfigured, googleAdapter.isConfigured, hydrateInternalUser]);
+  }, [appleAdapter.isConfigured, authService, firebaseConfigured, hydrateInternalUser, resolvedGoogleAdapter.isConfigured]);
 
   const clearError = useCallback(() => setError(null), []);
   const getApiClient = useCallback((): AuthApiClient => apiClientRef.current!, []);
@@ -246,7 +254,7 @@ export function AuthProvider({
       setIsBusy(true);
       setError(null);
       try {
-        const adapter = provider === 'google' ? googleAdapter : appleAdapter;
+        const adapter = provider === 'google' ? resolvedGoogleAdapter : appleAdapter;
         const credentialInput = await adapter.signIn();
         const snapshot = await authService.loginWithOAuthCredential(credentialInput);
         await hydrateInternalUser(snapshot);
@@ -259,7 +267,28 @@ export function AuthProvider({
         setIsBusy(false);
       }
     },
-    [appleAdapter, authService, googleAdapter, hydrateInternalUser],
+    [appleAdapter, authService, hydrateInternalUser, resolvedGoogleAdapter],
+  );
+
+  const linkOAuthAccount = useCallback(
+    async (provider: OAuthProvider): Promise<void> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        const adapter = provider === 'google' ? resolvedGoogleAdapter : appleAdapter;
+        const credentialInput = await adapter.signIn();
+        const snapshot = await authService.linkOAuthCredential(credentialInput);
+        await hydrateInternalUser(snapshot);
+      } catch (err) {
+        if (err instanceof FirebaseAuthServiceError && err.code === 'OAUTH_CANCELLED') {
+          return;
+        }
+        setError(toUserMessage(err));
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [appleAdapter, authService, hydrateInternalUser, resolvedGoogleAdapter],
   );
 
   const forgotPassword = useCallback(
@@ -299,6 +328,9 @@ export function AuthProvider({
       // Revoke server-side refresh tokens when online; never delete local SQLite activities.
       await apiClientRef.current!.logout().catch(() => undefined);
       await authService.logout();
+      if ('signOutNative' in resolvedGoogleAdapter && typeof resolvedGoogleAdapter.signOutNative === 'function') {
+        await resolvedGoogleAdapter.signOutNative().catch(() => undefined);
+      }
     } finally {
       setUser(null);
       setSessionId(null);
@@ -306,7 +338,7 @@ export function AuthProvider({
       setStatus('unauthenticated');
       setIsBusy(false);
     }
-  }, [authService]);
+  }, [authService, resolvedGoogleAdapter]);
 
   const logoutAll = useCallback(async (): Promise<void> => {
     setIsBusy(true);
@@ -355,6 +387,7 @@ export function AuthProvider({
       login,
       register,
       loginWithOAuth,
+      linkOAuthAccount,
       forgotPassword,
       resendVerificationEmail,
       logout,
@@ -370,6 +403,7 @@ export function AuthProvider({
       getApiClient,
       getIdToken,
       isBusy,
+      linkOAuthAccount,
       login,
       loginWithOAuth,
       logout,

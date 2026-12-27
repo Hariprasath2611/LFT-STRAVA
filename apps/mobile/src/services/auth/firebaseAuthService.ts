@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   GoogleAuthProvider,
+  linkWithCredential,
   OAuthProvider,
   onAuthStateChanged,
   reload,
@@ -36,6 +37,9 @@ export interface FirebaseAuthService extends FirebaseTokenProvider {
   ): Promise<FirebaseAuthUserSnapshot>;
   loginWithEmail(email: string, password: string): Promise<FirebaseAuthUserSnapshot>;
   loginWithOAuthCredential(
+    credential: FirebaseOAuthCredentialInput,
+  ): Promise<FirebaseAuthUserSnapshot>;
+  linkOAuthCredential(
     credential: FirebaseOAuthCredentialInput,
   ): Promise<FirebaseAuthUserSnapshot>;
   sendPasswordReset(email: string): Promise<void>;
@@ -150,6 +154,31 @@ export function createFirebaseAuthService(): FirebaseAuthService {
                 rawNonce: input.rawNonce,
               });
         const cred = await signInWithCredential(auth, credential);
+        return toSnapshot(cred.user)!;
+      } catch (err) {
+        throw mapFirebaseAuthError(err);
+      }
+    },
+
+    async linkOAuthCredential(
+      input: FirebaseOAuthCredentialInput,
+    ): Promise<FirebaseAuthUserSnapshot> {
+      const auth = requireAuth();
+      if (!auth.currentUser) {
+        throw new FirebaseAuthServiceError(
+          'INVALID_CREDENTIALS',
+          'Sign in with your existing account before linking another provider.',
+        );
+      }
+      try {
+        const credential =
+          input.provider === 'google'
+            ? GoogleAuthProvider.credential(input.idToken, input.accessToken)
+            : new OAuthProvider('apple.com').credential({
+                idToken: input.idToken,
+                rawNonce: input.rawNonce,
+              });
+        const cred = await linkWithCredential(auth.currentUser, credential);
         return toSnapshot(cred.user)!;
       } catch (err) {
         throw mapFirebaseAuthError(err);
