@@ -16,7 +16,7 @@ import { useAuth } from '../AuthContext';
 type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 
 export function ForgotPasswordScreen({ navigation }: Props): React.JSX.Element {
-  const { forgotPassword, error, clearError, isBusy } = useAuth();
+  const { forgotPassword, firebaseConfigured, error, clearError, isBusy } = useAuth();
   const [email, setEmail] = useState('');
   const [confirmation, setConfirmation] = useState<string | null>(null);
 
@@ -47,6 +47,9 @@ export function ForgotPasswordScreen({ navigation }: Props): React.JSX.Element {
             title="Reset password"
           />
 
+          {!firebaseConfigured ? (
+            <SessionExpiredBanner message="Firebase Authentication is not configured yet. Add EXPO_PUBLIC_FIREBASE_* values in apps/mobile/.env." />
+          ) : null}
           {error ? <SessionExpiredBanner message={error} /> : null}
 
           {confirmation ? (

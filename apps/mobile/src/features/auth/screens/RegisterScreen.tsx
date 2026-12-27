@@ -9,15 +9,15 @@ import { useAuth } from '../AuthContext';
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
 
 export function RegisterScreen({ navigation }: Props): React.JSX.Element {
-  const { register, loginWithOAuth, error, clearError, isBusy } = useAuth();
+  const { register, loginWithOAuth, firebaseConfigured, error, clearError, isBusy } = useAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   async function handleSubmit(): Promise<void> {
-    if (fullName.trim().length < 2 || !email.trim() || password.length < 10) {
-      setValidationError('Enter your name, valid email, and a 10+ character password.');
+    if (fullName.trim().length < 2 || !email.trim() || password.length < 6) {
+      setValidationError('Enter your name, valid email, and a 6+ character password.');
       return;
     }
     setValidationError(null);
@@ -45,6 +45,9 @@ export function RegisterScreen({ navigation }: Props): React.JSX.Element {
             title="Create account"
           />
 
+          {!firebaseConfigured ? (
+            <SessionExpiredBanner message="Firebase Authentication is not configured yet. Add EXPO_PUBLIC_FIREBASE_* values in apps/mobile/.env." />
+          ) : null}
           {error || validationError ? (
             <SessionExpiredBanner message={error ?? validationError ?? ''} />
           ) : null}
@@ -78,7 +81,7 @@ export function RegisterScreen({ navigation }: Props): React.JSX.Element {
 
             <TextField
               autoComplete="new-password"
-              helperText="Min 10 characters with uppercase, lowercase, and a digit."
+              helperText="Minimum 6 characters (stronger passwords recommended)."
               isPassword
               label="Password"
               onChangeText={(val) => {

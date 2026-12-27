@@ -1,23 +1,11 @@
 import type {
   ApiErrorResponse,
-  AuthSessionResponse,
+  AuthProviderStatusResponse,
   AuthUserSummary,
-  ChangePasswordRequest,
-  ForgotPasswordRequest,
+  FirebaseProfileSyncRequest,
   GenericAuthMessageResponse,
-  LoginRequest,
-  OAuthLoginRequest,
-  RegisterRequest,
-  ResetPasswordRequest,
-  SessionInfo,
-  VerifyEmailRequest,
 } from '@lft-strava/shared';
-import type { AuthStorageAdapter, StoredAuthSession } from '../storage/authStorage';
-
-export interface OAuthProvidersStatus {
-  googleConfigured: boolean;
-  appleConfigured: boolean;
-}
+import type { FirebaseTokenProvider } from '../auth/firebaseTokenProvider';
 
 export class ApiClientError extends Error {
   constructor(
@@ -34,208 +22,87 @@ export class ApiClientError extends Error {
 
 export interface AuthApiClientOptions {
   baseUrl: string;
-  storage: AuthStorageAdapter;
+  tokenProvider: FirebaseTokenProvider;
   onSessionRevoked?: () => void;
   fetchImpl?: typeof fetch;
 }
 
+/**
+ * Firebase ID-token API client.
+ * - Obtains short-lived Firebase ID tokens via FirebaseTokenProvider.
+ * - On 401, retries exactly once with forced Firebase SDK token refresh (`getIdToken(true)`).
+ * - Never stores custom JWTs, never sends refresh tokens to the backend, never logs tokens.
+ */
 export class AuthApiClient {
   private readonly baseUrl: string;
-  private readonly storage: AuthStorageAdapter;
+  private readonly tokenProvider: FirebaseTokenProvider;
   private readonly onSessionRevoked?: () => void;
   private readonly fetchImpl: typeof fetch;
-  private inflightRefresh: Promise<StoredAuthSession | null> | null = null;
+  private inflightRefresh: Promise<string | null> | null = null;
 
   constructor(options: AuthApiClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
-    this.storage = options.storage;
+    this.tokenProvider = options.tokenProvider;
     this.onSessionRevoked = options.onSessionRevoked;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  getProviders(): Promise<OAuthProvidersStatus> {
-    return this.request<OAuthProvidersStatus>('/auth/providers', { method: 'GET' }, false);
-  }
-
-  async register(input: RegisterRequest): Promise<AuthSessionResponse> {
-    const response = await this.request<AuthSessionResponse>(
-      '/auth/register',
-      { method: 'POST', body: JSON.stringify(input) },
-      false,
-    );
-    await this.persistResponse(response);
-    return response;
-  }
-
-  async login(input: LoginRequest): Promise<AuthSessionResponse> {
-    const response = await this.request<AuthSessionResponse>(
-      '/auth/login',
-      { method: 'POST', body: JSON.stringify(input) },
-      false,
-    );
-    await this.persistResponse(response);
-    return response;
-  }
-
-  async oauthLogin(input: OAuthLoginRequest): Promise<AuthSessionResponse> {
-    const response = await this.request<AuthSessionResponse>(
-      '/auth/oauth',
-      { method: 'POST', body: JSON.stringify(input) },
-      false,
-    );
-    await this.persistResponse(response);
-    return response;
-  }
-
-  forgotPassword(input: ForgotPasswordRequest): Promise<GenericAuthMessageResponse> {
-    return this.request<GenericAuthMessageResponse>(
-      '/auth/forgot-password',
-      { method: 'POST', body: JSON.stringify(input) },
-      false,
-    );
-  }
-
-  resetPassword(input: ResetPasswordRequest): Promise<GenericAuthMessageResponse> {
-    return this.request<GenericAuthMessageResponse>(
-      '/auth/reset-password',
-      { method: 'POST', body: JSON.stringify(input) },
-      false,
-    );
-  }
-
-  verifyEmail(input: VerifyEmailRequest): Promise<GenericAuthMessageResponse> {
-    return this.request<GenericAuthMessageResponse>(
-      '/auth/verify-email',
-      { method: 'POST', body: JSON.stringify(input) },
-      false,
-    );
-  }
-
-  resendMyVerification(): Promise<GenericAuthMessageResponse> {
-    return this.request<GenericAuthMessageResponse>(
-      '/auth/resend-verification/me',
-      { method: 'POST', body: JSON.stringify({}) },
-      true,
-    );
-  }
-
-  async changePassword(input: ChangePasswordRequest): Promise<GenericAuthMessageResponse> {
-    const result = await this.request<GenericAuthMessageResponse>(
-      '/auth/change-password',
-      { method: 'POST', body: JSON.stringify(input) },
-      true,
-    );
-    await this.storage.clearSession();
-    return result;
+  getProviders(): Promise<AuthProviderStatusResponse> {
+    return this.request<AuthProviderStatusResponse>('/auth/providers', { method: 'GET' }, false);
   }
 
   getMe(): Promise<AuthUserSummary> {
     return this.request<AuthUserSummary>('/auth/me', { method: 'GET' }, true);
   }
 
-  listSessions(): Promise<SessionInfo[]> {
-    return this.request<SessionInfo[]>('/auth/sessions', { method: 'GET' }, true);
+  syncProfile(input: FirebaseProfileSyncRequest): Promise<AuthUserSummary> {
+    return this.request<AuthUserSummary>(
+      '/auth/sync-profile',
+      { method: 'POST', body: JSON.stringify(input) },
+      true,
+    );
   }
 
-  revokeSession(sessionId: string): Promise<GenericAuthMessageResponse> {
+  logout(): Promise<GenericAuthMessageResponse> {
     return this.request<GenericAuthMessageResponse>(
-      `/auth/sessions/${encodeURIComponent(sessionId)}`,
+      '/auth/logout',
+      { method: 'POST', body: JSON.stringify({}) },
+      true,
+    );
+  }
+
+  logoutAll(): Promise<GenericAuthMessageResponse> {
+    return this.request<GenericAuthMessageResponse>(
+      '/auth/logout-all',
+      { method: 'POST', body: JSON.stringify({}) },
+      true,
+    );
+  }
+
+  deleteAccount(): Promise<GenericAuthMessageResponse> {
+    return this.request<GenericAuthMessageResponse>(
+      '/auth/account',
       { method: 'DELETE' },
       true,
     );
   }
 
-  async logout(): Promise<void> {
-    try {
-      await this.request<GenericAuthMessageResponse>(
-        '/auth/logout',
-        { method: 'POST', body: JSON.stringify({}) },
-        true,
-      );
-    } finally {
-      await this.storage.clearSession();
-    }
-  }
-
-  async logoutAll(): Promise<void> {
-    try {
-      await this.request<GenericAuthMessageResponse>(
-        '/auth/logout-all',
-        { method: 'POST', body: JSON.stringify({}) },
-        true,
-      );
-    } finally {
-      await this.storage.clearSession();
-    }
-  }
-
-  /**
-   * Single-flight refresh lock prevents concurrent 401 responses from replaying
-   * a rotated refresh token and falsely triggering reuse-detection revocation.
-   */
-  refreshSessionSingleFlight(): Promise<StoredAuthSession | null> {
-    if (this.inflightRefresh) {
-      return this.inflightRefresh;
-    }
-
-    this.inflightRefresh = this.performRefresh().finally(() => {
-      this.inflightRefresh = null;
-    });
-    return this.inflightRefresh;
-  }
-
-  private async performRefresh(): Promise<StoredAuthSession | null> {
-    const current = await this.storage.readSession();
-    if (!current?.refreshToken) {
-      return null;
-    }
-
-    let response: Response;
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ refreshToken: current.refreshToken }),
-      });
-    } catch {
-      // Preserve local session on transient offline/network failures.
-      throw new ApiClientError(0, 'NETWORK_ERROR', 'Unable to reach server while refreshing session.');
-    }
-
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        await this.storage.clearSession();
-        this.onSessionRevoked?.();
-        return null;
-      }
-      throw await this.parseErrorResponse(response);
-    }
-
-    const payload = (await response.json()) as AuthSessionResponse;
-    return this.persistResponse(payload);
-  }
-
-  private async persistResponse(payload: AuthSessionResponse): Promise<StoredAuthSession> {
-    const stored: StoredAuthSession = {
-      accessToken: payload.tokens.accessToken,
-      refreshToken: payload.tokens.refreshToken,
-      refreshTokenExpiresAt: payload.tokens.refreshTokenExpiresAt,
-      sessionId: payload.sessionId,
-    };
-    await this.storage.saveSession(stored);
-    return stored;
-  }
-
-  /**
-   * Public authenticated request helper reusing the single-flight refresh lock.
-   * Never exposes access or refresh tokens to callers or logs.
-   */
   authenticatedRequest<T>(
     path: string,
     init: RequestInit,
     options?: { timeoutMs?: number },
   ): Promise<T> {
     return this.request<T>(path, init, true, false, options?.timeoutMs);
+  }
+
+  private refreshIdTokenSingleFlight(): Promise<string | null> {
+    if (this.inflightRefresh) {
+      return this.inflightRefresh;
+    }
+    this.inflightRefresh = this.tokenProvider.getIdToken(true).finally(() => {
+      this.inflightRefresh = null;
+    });
+    return this.inflightRefresh;
   }
 
   private async request<T>(
@@ -252,11 +119,13 @@ export class AuthApiClient {
     };
 
     if (authenticated) {
-      const session = await this.storage.readSession();
-      if (!session?.accessToken) {
-        throw new ApiClientError(401, 'UNAUTHENTICATED', 'No active session found.');
+      const idToken = hasRetriedRefresh
+        ? await this.refreshIdTokenSingleFlight()
+        : await this.tokenProvider.getIdToken(false);
+      if (!idToken) {
+        throw new ApiClientError(401, 'UNAUTHENTICATED', 'No active Firebase session found.');
       }
-      headers.Authorization = `Bearer ${session.accessToken}`;
+      headers.Authorization = `Bearer ${idToken}`;
     }
 
     const controller = timeoutMs && !init.signal ? new AbortController() : null;
@@ -285,14 +154,22 @@ export class AuthApiClient {
     }
 
     if (response.status === 401 && authenticated && !hasRetriedRefresh) {
-      const refreshed = await this.refreshSessionSingleFlight();
-      if (refreshed) {
+      const refreshedToken = await this.refreshIdTokenSingleFlight();
+      if (refreshedToken) {
         return this.request<T>(path, init, true, true, timeoutMs);
       }
-      throw new ApiClientError(401, 'SESSION_REVOKED', 'Your session has expired. Please sign in again.');
+      this.onSessionRevoked?.();
+      throw new ApiClientError(
+        401,
+        'SESSION_REVOKED',
+        'Your session has expired. Please sign in again.',
+      );
     }
 
     if (!response.ok) {
+      if (response.status === 401 && authenticated && hasRetriedRefresh) {
+        this.onSessionRevoked?.();
+      }
       throw await this.parseErrorResponse(response);
     }
 

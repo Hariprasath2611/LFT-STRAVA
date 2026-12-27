@@ -1,19 +1,30 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform } from 'react-native';
-import type { AuthUserSummary, ClientPlatform, OAuthProvider } from '@lft-strava/shared';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type {
+  AuthProviderStatusResponse,
+  AuthUserSummary,
+  OAuthProvider,
+} from '@lft-strava/shared';
 import { getMobileEnv } from '../../config/env';
+import { ApiClientError, AuthApiClient } from '../../services/api/authApi';
 import {
-  ApiClientError,
-  AuthApiClient,
-  type OAuthProvidersStatus,
-} from '../../services/api/authApi';
-import { secureAuthStorage } from '../../services/storage/authStorage';
+  createFirebaseAuthService,
+  type FirebaseAuthService,
+  type FirebaseAuthUserSnapshot,
+} from '../../services/auth/firebaseAuthService';
+import { FirebaseAuthServiceError } from '../../services/auth/firebaseErrors';
 import {
-  OAuthClientError,
-  unconfiguredAppleOAuthAdapter,
-  unconfiguredGoogleOAuthAdapter,
-  type MobileOAuthAdapter,
-} from './oauth/oauthAdapters';
+  unconfiguredAppleFirebaseOAuthAdapter,
+  unconfiguredGoogleFirebaseOAuthAdapter,
+  type FirebaseMobileOAuthAdapter,
+} from '../../services/auth/firebaseOAuthAdapters';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'authenticated';
 
@@ -21,30 +32,44 @@ export interface AuthContextValue {
   status: AuthStatus;
   user: AuthUserSummary | null;
   sessionId: string | null;
+  emailVerified: boolean;
+  firebaseConfigured: boolean;
   error: string | null;
   isBusy: boolean;
-  providers: OAuthProvidersStatus;
+  providers: AuthProviderStatusResponse;
   clearError: () => void;
   getApiClient: () => AuthApiClient;
+  getIdToken: (forceRefresh?: boolean) => Promise<string | null>;
   login: (email: string, password: string) => Promise<void>;
   register: (fullName: string, email: string, password: string) => Promise<void>;
   loginWithOAuth: (provider: OAuthProvider) => Promise<void>;
   forgotPassword: (email: string) => Promise<string>;
+  resendVerificationEmail: () => Promise<string>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function detectClientPlatform(): ClientPlatform {
-  if (Platform.OS === 'ios') return 'ios';
-  if (Platform.OS === 'android') return 'android';
-  if (Platform.OS === 'web') return 'web';
-  return 'unknown';
+function toFallbackSummary(snapshot: FirebaseAuthUserSnapshot): AuthUserSummary {
+  const email = snapshot.email ?? '';
+  const fallbackName = snapshot.displayName?.trim() || email.split('@')[0] || 'Athlete';
+  return {
+    id: snapshot.uid,
+    firebaseUid: snapshot.uid,
+    email,
+    emailVerified: snapshot.emailVerified,
+    role: 'user',
+    status: 'active',
+    displayName: fallbackName,
+    username: fallbackName.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_').slice(0, 28) || 'athlete',
+    experienceLevel: 'new',
+  };
 }
 
 function toUserMessage(error: unknown): string {
-  if (error instanceof OAuthClientError) {
+  if (error instanceof FirebaseAuthServiceError) {
     return error.message;
   }
   if (error instanceof ApiClientError) {
@@ -61,137 +86,159 @@ function toUserMessage(error: unknown): string {
 
 export interface AuthProviderProps {
   children: React.ReactNode;
-  googleAdapter?: MobileOAuthAdapter;
-  appleAdapter?: MobileOAuthAdapter;
+  firebaseAuthService?: FirebaseAuthService;
+  googleAdapter?: FirebaseMobileOAuthAdapter;
+  appleAdapter?: FirebaseMobileOAuthAdapter;
 }
 
+/**
+ * Sole mobile authentication context powered by Firebase JavaScript SDK.
+ * - Restores persistent auth state via Firebase `onAuthStateChanged`.
+ * - Maps Firebase UID to internal PostgreSQL user summary via `/api/v1/auth/me`.
+ * - Falls back safely offline so local SQLite workouts remain viewable and recordable.
+ * - Never deletes local SQLite activity records on logout.
+ */
 export function AuthProvider({
   children,
-  googleAdapter = unconfiguredGoogleOAuthAdapter,
-  appleAdapter = unconfiguredAppleOAuthAdapter,
+  firebaseAuthService,
+  googleAdapter = unconfiguredGoogleFirebaseOAuthAdapter,
+  appleAdapter = unconfiguredAppleFirebaseOAuthAdapter,
 }: AuthProviderProps): React.JSX.Element {
+  const authServiceRef = useRef<FirebaseAuthService | null>(firebaseAuthService ?? null);
+  if (!authServiceRef.current) {
+    authServiceRef.current = createFirebaseAuthService();
+  }
+  const authService = authServiceRef.current;
+  const firebaseConfigured = authService.isConfigured();
+
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUserSummary | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
-  const [providers, setProviders] = useState<OAuthProvidersStatus>({
-    googleConfigured: false,
-    appleConfigured: false,
+  const [providers, setProviders] = useState<AuthProviderStatusResponse>({
+    provider: 'firebase',
+    firebaseConfigured,
+    emailPasswordEnabled: true,
+    googleConfigured: googleAdapter.isConfigured,
+    appleConfigured: appleAdapter.isConfigured,
   });
 
   const handleSessionRevoked = useCallback(() => {
+    void authService.logout().catch(() => undefined);
     setUser(null);
     setSessionId(null);
     setStatus('unauthenticated');
     setError('Your session expired or was revoked. Please sign in again.');
-  }, []);
+  }, [authService]);
 
   const apiClientRef = useRef<AuthApiClient | null>(null);
   if (!apiClientRef.current) {
     apiClientRef.current = new AuthApiClient({
       baseUrl: getMobileEnv().apiBaseUrl,
-      storage: secureAuthStorage,
+      tokenProvider: authService,
       onSessionRevoked: handleSessionRevoked,
     });
   }
+
+  const hydrateInternalUser = useCallback(async (snapshot: FirebaseAuthUserSnapshot) => {
+    const api = apiClientRef.current!;
+    try {
+      const me = await api.getMe();
+      setUser(me);
+      setSessionId(snapshot.uid);
+      setStatus('authenticated');
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
+        setUser(null);
+        setSessionId(null);
+        setStatus('unauthenticated');
+        setError(toUserMessage(err));
+        return;
+      }
+      // Preserve offline access when server is temporarily unreachable.
+      setUser(toFallbackSummary(snapshot));
+      setSessionId(snapshot.uid);
+      setStatus('authenticated');
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     const api = apiClientRef.current!;
 
-    async function bootstrap(): Promise<void> {
-      void api
-        .getProviders()
-        .then((res) => {
-          if (active) setProviders(res);
-        })
-        .catch(() => undefined);
+    void api
+      .getProviders()
+      .then((res) => {
+        if (active) {
+          setProviders({
+            ...res,
+            firebaseConfigured: firebaseConfigured && res.firebaseConfigured,
+            googleConfigured: googleAdapter.isConfigured,
+            appleConfigured: appleAdapter.isConfigured,
+          });
+        }
+      })
+      .catch(() => undefined);
 
-      const stored = await secureAuthStorage.readSession();
-      if (!stored) {
-        if (active) setStatus('unauthenticated');
+    const unsubscribe = authService.subscribeAuthState((snapshot) => {
+      if (!active) return;
+      if (!snapshot) {
+        setUser(null);
+        setSessionId(null);
+        setStatus('unauthenticated');
         return;
       }
+      void hydrateInternalUser(snapshot);
+    });
 
-      try {
-        const me = await api.getMe();
-        const latest = await secureAuthStorage.readSession();
-        if (active) {
-          setUser(me);
-          setSessionId(latest?.sessionId ?? stored.sessionId);
-          setStatus('authenticated');
-        }
-      } catch (err) {
-        if (err instanceof ApiClientError && err.status === 0) {
-          // Keep stored credentials intact when device is offline; prompt sign-in only on 401/revoked.
-          if (active) {
-            setError('Offline — unable to verify session right now.');
-            setStatus('unauthenticated');
-          }
-          return;
-        }
-        await secureAuthStorage.clearSession();
-        if (active) {
-          setUser(null);
-          setSessionId(null);
-          setStatus('unauthenticated');
-        }
-      }
-    }
-
-    void bootstrap();
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, []);
+  }, [appleAdapter.isConfigured, authService, firebaseConfigured, googleAdapter.isConfigured, hydrateInternalUser]);
 
   const clearError = useCallback(() => setError(null), []);
+  const getApiClient = useCallback((): AuthApiClient => apiClientRef.current!, []);
+  const getIdToken = useCallback(
+    (forceRefresh = false): Promise<string | null> => authService.getIdToken(forceRefresh),
+    [authService],
+  );
 
-  const login = useCallback(async (email: string, password: string): Promise<void> => {
-    setIsBusy(true);
-    setError(null);
-    try {
-      const response = await apiClientRef.current!.login({
-        email: email.trim(),
-        password,
-        platform: detectClientPlatform(),
-        deviceLabel: `${Platform.OS} dev build`,
-      });
-      setUser(response.user);
-      setSessionId(response.sessionId);
-      setStatus('authenticated');
-    } catch (err) {
-      setError(toUserMessage(err));
-      throw err;
-    } finally {
-      setIsBusy(false);
-    }
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string): Promise<void> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        const snapshot = await authService.loginWithEmail(email, password);
+        await hydrateInternalUser(snapshot);
+      } catch (err) {
+        setError(toUserMessage(err));
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [authService, hydrateInternalUser],
+  );
 
   const register = useCallback(
     async (fullName: string, email: string, password: string): Promise<void> => {
       setIsBusy(true);
       setError(null);
       try {
-        const response = await apiClientRef.current!.register({
-          fullName: fullName.trim(),
-          email: email.trim(),
-          password,
-          platform: detectClientPlatform(),
-          deviceLabel: `${Platform.OS} dev build`,
-        });
-        setUser(response.user);
-        setSessionId(response.sessionId);
-        setStatus('authenticated');
+        const snapshot = await authService.registerWithEmail(fullName, email, password);
+        await hydrateInternalUser(snapshot);
+        if (fullName.trim()) {
+          void apiClientRef.current!.syncProfile({ displayName: fullName.trim() }).catch(() => undefined);
+        }
       } catch (err) {
         setError(toUserMessage(err));
-        throw err;
       } finally {
         setIsBusy(false);
       }
     },
-    [],
+    [authService, hydrateInternalUser],
   );
 
   const loginWithOAuth = useCallback(
@@ -200,17 +247,11 @@ export function AuthProvider({
       setError(null);
       try {
         const adapter = provider === 'google' ? googleAdapter : appleAdapter;
-        const oauthPayload = await adapter.signIn();
-        const response = await apiClientRef.current!.oauthLogin({
-          ...oauthPayload,
-          platform: detectClientPlatform(),
-          deviceLabel: `${Platform.OS} dev build`,
-        });
-        setUser(response.user);
-        setSessionId(response.sessionId);
-        setStatus('authenticated');
+        const credentialInput = await adapter.signIn();
+        const snapshot = await authService.loginWithOAuthCredential(credentialInput);
+        await hydrateInternalUser(snapshot);
       } catch (err) {
-        if (err instanceof OAuthClientError && err.code === 'OAUTH_CANCELLED') {
+        if (err instanceof FirebaseAuthServiceError && err.code === 'OAUTH_CANCELLED') {
           return;
         }
         setError(toUserMessage(err));
@@ -218,29 +259,46 @@ export function AuthProvider({
         setIsBusy(false);
       }
     },
-    [appleAdapter, googleAdapter],
+    [appleAdapter, authService, googleAdapter, hydrateInternalUser],
   );
 
-  const forgotPassword = useCallback(async (email: string): Promise<string> => {
+  const forgotPassword = useCallback(
+    async (email: string): Promise<string> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        await authService.sendPasswordReset(email);
+        return 'If an account exists for that email, a password reset link has been sent.';
+      } catch (err) {
+        setError(toUserMessage(err));
+        throw err;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [authService],
+  );
+
+  const resendVerificationEmail = useCallback(async (): Promise<string> => {
     setIsBusy(true);
     setError(null);
     try {
-      const response = await apiClientRef.current!.forgotPassword({ email: email.trim() });
-      return response.message;
+      await authService.sendVerificationEmail();
+      return 'Verification email sent. Check your inbox.';
     } catch (err) {
       setError(toUserMessage(err));
       throw err;
     } finally {
       setIsBusy(false);
     }
-  }, []);
+  }, [authService]);
 
   const logout = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
-      await apiClientRef.current!.logout();
-    } catch {
-      await secureAuthStorage.clearSession();
+      // Revoke server-side refresh tokens when online; never delete local SQLite activities.
+      await apiClientRef.current!.logout().catch(() => undefined);
+      await authService.logout();
     } finally {
       setUser(null);
       setSessionId(null);
@@ -248,14 +306,13 @@ export function AuthProvider({
       setStatus('unauthenticated');
       setIsBusy(false);
     }
-  }, []);
+  }, [authService]);
 
   const logoutAll = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
-      await apiClientRef.current!.logoutAll();
-    } catch {
-      await secureAuthStorage.clearSession();
+      await apiClientRef.current!.logoutAll().catch(() => undefined);
+      await authService.logout();
     } finally {
       setUser(null);
       setSessionId(null);
@@ -263,32 +320,55 @@ export function AuthProvider({
       setStatus('unauthenticated');
       setIsBusy(false);
     }
-  }, []);
+  }, [authService]);
 
-  const getApiClient = useCallback((): AuthApiClient => apiClientRef.current!, []);
+  const deleteAccount = useCallback(async (): Promise<void> => {
+    setIsBusy(true);
+    try {
+      await apiClientRef.current!.deleteAccount();
+      await authService.logout().catch(() => undefined);
+      setUser(null);
+      setSessionId(null);
+      setError(null);
+      setStatus('unauthenticated');
+    } catch (err) {
+      setError(toUserMessage(err));
+      throw err;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [authService]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       user,
       sessionId,
+      emailVerified: Boolean(user?.emailVerified),
+      firebaseConfigured,
       error,
       isBusy,
       providers,
       clearError,
       getApiClient,
+      getIdToken,
       login,
       register,
       loginWithOAuth,
       forgotPassword,
+      resendVerificationEmail,
       logout,
       logoutAll,
+      deleteAccount,
     }),
     [
       clearError,
+      deleteAccount,
       error,
+      firebaseConfigured,
       forgotPassword,
       getApiClient,
+      getIdToken,
       isBusy,
       login,
       loginWithOAuth,
@@ -296,6 +376,7 @@ export function AuthProvider({
       logoutAll,
       providers,
       register,
+      resendVerificationEmail,
       sessionId,
       status,
       user,

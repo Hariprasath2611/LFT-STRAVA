@@ -9,7 +9,7 @@ import { useAuth } from '../AuthContext';
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export function LoginScreen({ navigation }: Props): React.JSX.Element {
-  const { login, loginWithOAuth, error, clearError, isBusy } = useAuth();
+  const { login, loginWithOAuth, firebaseConfigured, error, clearError, isBusy } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -40,6 +40,9 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
             title="Welcome back"
           />
 
+          {!firebaseConfigured ? (
+            <SessionExpiredBanner message="Firebase Authentication is not configured yet. Add EXPO_PUBLIC_FIREBASE_* values in apps/mobile/.env." />
+          ) : null}
           {error ? <SessionExpiredBanner message={error} /> : null}
 
           <View style={styles.form}>

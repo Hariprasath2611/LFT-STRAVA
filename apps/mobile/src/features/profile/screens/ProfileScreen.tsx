@@ -30,8 +30,9 @@ export function ProfileScreen({
   onOpenGoals,
   onOpenActivityHistory,
 }: ProfileScreenProps): React.JSX.Element {
-  const { user } = useAuth();
+  const { user, resendVerificationEmail, isBusy } = useAuth();
   const { distanceUnit, reduceMotion } = useAppPreferences();
+  const [verifyNotice, setVerifyNotice] = React.useState<string | null>(null);
 
   const displayName = user?.displayName ?? 'Athlete';
   const username = user?.username ?? 'athlete';
@@ -65,6 +66,21 @@ export function ProfileScreen({
               tone={user?.emailVerified ? 'brand' : 'warning'}
             />
           </View>
+          {!user?.emailVerified ? (
+            <View style={{ marginTop: spacing.xs }}>
+              <Button
+                compact
+                disabled={isBusy}
+                label={verifyNotice ?? 'Resend verification email'}
+                onPress={() => {
+                  void resendVerificationEmail()
+                    .then((msg) => setVerifyNotice(msg))
+                    .catch(() => setVerifyNotice('Could not send email right now.'));
+                }}
+                variant="ghost"
+              />
+            </View>
+          ) : null}
         </View>
       </View>
 
