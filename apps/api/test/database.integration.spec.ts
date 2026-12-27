@@ -84,17 +84,17 @@ describe('Live PostgreSQL + PostGIS database integration tests', () => {
   it('runs migrations up, checks status, rolls back 1 step, and re-applies cleanly', async () => {
     await runMigrationsUp(db.getPool(), migrationsDir);
     const afterUp = await getMigrationStatus(db.getPool(), migrationsDir);
-    expect(afterUp.applied.map((m) => m.version)).toEqual(['001', '002', '003', '004']);
+    expect(afterUp.applied.map((m) => m.version)).toEqual(['001', '002', '003', '004', '005']);
     expect(afterUp.pending).toEqual([]);
 
     const rolled = await runMigrationsDown(db.getPool(), 1, migrationsDir);
-    expect(rolled).toEqual(['004_auth_sessions_and_tokens']);
+    expect(rolled).toEqual(['005_activity_sync_details']);
 
     const afterDown = await getMigrationStatus(db.getPool(), migrationsDir);
-    expect(afterDown.pending).toEqual(['004_auth_sessions_and_tokens']);
+    expect(afterDown.pending).toEqual(['005_activity_sync_details']);
 
     const reApplied = await runMigrationsUp(db.getPool(), migrationsDir);
-    expect(reApplied).toEqual(['004_auth_sessions_and_tokens']);
+    expect(reApplied).toEqual(['005_activity_sync_details']);
   });
 
   it('enforces unique constraints, foreign keys, and check constraints', async () => {
