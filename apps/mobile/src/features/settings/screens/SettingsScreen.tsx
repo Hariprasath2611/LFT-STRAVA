@@ -53,7 +53,13 @@ export function SettingsScreen({
   }
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
+    <ScreenContainer
+      contentStyle={styles.scrollContent}
+      edges={['top', 'bottom', 'left', 'right']}
+      motif="none"
+      reduceMotion={reduceMotion}
+      scroll
+    >
       <ScreenHeader onBack={onBack} title="Settings" />
 
       <Card onPress={onOpenEditProfile} style={styles.navRow}>
@@ -115,7 +121,7 @@ export function SettingsScreen({
       <ToggleRow
         description="Workout and goal alerts."
         icon="bell"
-        label="Notifications"
+        label="Workout alerts"
         onValueChange={setNotificationsEnabled}
         value={notificationsEnabled}
       />
@@ -164,11 +170,17 @@ export function SettingsScreen({
 }
 
 const styles = StyleSheet.create({
+  scrollContent: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xl,
+    gap: 10,
+  },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+    paddingVertical: 12,
   },
   navIconWrap: {
     width: componentDimensions.iconBadgeSm,
