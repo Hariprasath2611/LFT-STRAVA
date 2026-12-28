@@ -102,7 +102,8 @@ export function ActivityHistoryScreen({
 
   return (
     <ScreenContainer
-      motif="topo"
+      edges={['top', 'bottom', 'left', 'right']}
+      motif="none"
       reduceMotion={reduceMotion}
       refreshControl={
         <RefreshControl
@@ -123,6 +124,7 @@ export function ActivityHistoryScreen({
         contentContainerStyle={styles.filterRow}
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.filterScroll}
       >
         <Button
           compact
@@ -253,10 +255,15 @@ export function ActivityHistoryScreen({
 }
 
 const styles = StyleSheet.create({
+  filterScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   filterRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
-    paddingBottom: spacing.xs,
+    paddingVertical: 2,
   },
   syncRow: {
     flexDirection: 'row',
