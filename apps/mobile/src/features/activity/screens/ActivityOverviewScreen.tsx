@@ -245,7 +245,7 @@ export function ActivityOverviewScreen({
                   >
                     <Icon
                       color={isSelected ? colors.textInverse : colors.textSecondary}
-                      name={sportEngine === 'outdoor_gps' ? 'gps' : 'check'}
+                      name={sportEngine === 'outdoor_gps' ? 'gps' : 'timer'}
                       size={11}
                     />
                     <Text style={[styles.tileMeta, isSelected && styles.tileMetaSelected]}>
@@ -262,11 +262,11 @@ export function ActivityOverviewScreen({
       <View style={styles.modeBanner}>
         <Icon
           color={isOutdoor ? colors.brandPrimary : colors.textSecondary}
-          name={isOutdoor ? 'gps' : 'wifiOff'}
+          name={isOutdoor ? 'gps' : 'timer'}
           size={iconSizes.sm}
         />
         <Text style={styles.modeBannerText}>
-          {isOutdoor ? 'Outdoor GPS · Records offline' : 'Manual log · No GPS needed'}
+          {isOutdoor ? 'Outdoor GPS · Records offline' : 'Indoor manual · No GPS needed'}
         </Text>
       </View>
 
@@ -344,14 +344,14 @@ const styles = StyleSheet.create({
   },
   tile: {
     flex: 1,
-    minHeight: 112,
+    minHeight: 114,
     borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderWidth: 1,
+    borderWidth: 1.5,
   },
   tileUnselected: {
     backgroundColor: colors.surfaceCard,
@@ -414,8 +414,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'center',
     gap: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    marginTop: 2,
   },
   modeBannerText: {
     fontFamily: fontFamilies.bodyMedium,
