@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   Button,
   Icon,
   ScreenContainer,
-  TextField,
 } from '../../../components';
 import {
   colors,
@@ -17,15 +16,22 @@ import { useAppPreferences } from '../../preferences/PreferencesContext';
 
 type ExploreSegment = 'routes' | 'people';
 
+export interface ExploreScreenProps {
+  onOpenActivity?: () => void;
+}
+
 /**
- * Explore screen aligned to the compact Home visual system:
- * - Condensed italic display header, compact search input, pill-rail segment switch,
- *   and one focused empty state (no redundant placeholders, no fake routes or athletes).
+ * Explore screen — distinct discovery composition:
+ * - Condensed italic display header
+ * - Compact search bar with inline clear control
+ * - Minimal underline tabs (distinct from Challenges' pill rail)
+ * - Open, calm empty state (no heavy nested cards, no fabricated routes or athletes)
  */
-export function ExploreScreen(): React.JSX.Element {
+export function ExploreScreen({ onOpenActivity }: ExploreScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
   const [query, setQuery] = useState('');
   const [segment, setSegment] = useState<ExploreSegment>('routes');
+  const [focused, setFocused] = useState(false);
   const trimmedQuery = query.trim();
 
   return (
@@ -38,18 +44,40 @@ export function ExploreScreen(): React.JSX.Element {
     >
       <View style={styles.header}>
         <Text style={styles.title}>EXPLORE</Text>
-        <Text style={styles.subtitle}>Find routes and athletes.</Text>
+        <Text style={styles.subtitle}>Curated routes and athletes.</Text>
       </View>
 
-      <TextField
-        leading={<Icon color={colors.textSecondary} name="search" size={18} />}
-        onChangeText={setQuery}
-        placeholder={segment === 'routes' ? 'Search routes' : 'Search athletes'}
-        value={query}
-      />
+      {/* Compact Search Bar with Inline Clear */}
+      <View style={[styles.searchBar, focused && styles.searchBarFocused]}>
+        <Icon color={focused ? colors.brandPrimary : colors.textSecondary} name="search" size={18} />
+        <TextInput
+          accessibilityLabel={segment === 'routes' ? 'Search routes' : 'Search athletes'}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onBlur={() => setFocused(false)}
+          onChangeText={setQuery}
+          onFocus={() => setFocused(true)}
+          placeholder={segment === 'routes' ? 'Search routes' : 'Search athletes'}
+          placeholderTextColor={colors.textSecondary}
+          returnKeyType="search"
+          style={styles.searchInput}
+          value={query}
+        />
+        {trimmedQuery ? (
+          <Pressable
+            accessibilityLabel="Clear search"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setQuery('')}
+            style={styles.clearIconBtn}
+          >
+            <Icon color={colors.textSecondary} name="close" size={16} />
+          </Pressable>
+        ) : null}
+      </View>
 
-      {/* Compact Segmented Rail */}
-      <View style={styles.segmentRail}>
+      {/* Minimal Underline Tabs */}
+      <View style={styles.tabBar}>
         {(['routes', 'people'] as const).map((tab) => {
           const active = segment === tab;
           return (
@@ -58,33 +86,32 @@ export function ExploreScreen(): React.JSX.Element {
               accessibilityState={{ selected: active }}
               key={tab}
               onPress={() => setSegment(tab)}
-              style={({ pressed }) => [
-                styles.segmentItem,
-                active && styles.segmentItemActive,
-                pressed && styles.pressed,
-              ]}
+              style={styles.tabItem}
             >
-              <Icon
-                active={active}
-                color={active ? colors.textInverse : colors.textSecondary}
-                name={tab === 'routes' ? 'routes' : 'profile'}
-                size={iconSizes.sm}
-              />
-              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                {tab === 'routes' ? 'Routes' : 'People'}
-              </Text>
+              <View style={styles.tabLabelRow}>
+                <Icon
+                  active={active}
+                  color={active ? colors.brandPrimary : colors.textSecondary}
+                  name={tab === 'routes' ? 'routes' : 'profile'}
+                  size={iconSizes.sm}
+                />
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                  {tab === 'routes' ? 'Routes' : 'People'}
+                </Text>
+              </View>
+              <View style={[styles.tabIndicator, active && styles.tabIndicatorActive]} />
             </Pressable>
           );
         })}
       </View>
 
-      {/* Single Focused Empty State */}
-      <View style={styles.emptyCard}>
-        <View style={styles.emptyIconCircle}>
+      {/* Open Empty State (no heavy redundant boxes) */}
+      <View style={styles.emptyWrap}>
+        <View style={styles.emptyIconRing}>
           <Icon
             color={colors.brandPrimary}
-            name={segment === 'routes' ? 'routes' : 'profile'}
-            size={iconSizes.lg}
+            name={segment === 'routes' ? 'route' : 'profile'}
+            size={iconSizes.xl}
           />
         </View>
         <Text style={styles.emptyTitle}>
@@ -93,23 +120,32 @@ export function ExploreScreen(): React.JSX.Element {
               ? 'No matching routes'
               : 'No matching athletes'
             : segment === 'routes'
-              ? 'No routes yet'
-              : 'No athletes yet'}
+              ? 'No curated routes yet'
+              : 'No athletes to show yet'}
         </Text>
         <Text style={styles.emptyDesc}>
           {trimmedQuery
             ? `Nothing matched "${trimmedQuery}".`
             : segment === 'routes'
-              ? "Curated routes and maps aren't live yet."
-              : "Athlete discovery isn't live yet."}
+              ? 'Route discovery and maps are not available yet. You can still record outdoor GPS workouts offline.'
+              : 'Athlete search and following are not available yet.'}
         </Text>
         {trimmedQuery ? (
           <Button
             compact
             label="Clear search"
             onPress={() => setQuery('')}
-            style={styles.clearBtn}
+            style={styles.actionBtn}
             variant="secondaryOutline"
+          />
+        ) : segment === 'routes' && onOpenActivity ? (
+          <Button
+            compact
+            label="Open Activity"
+            leadingIcon="play"
+            onPress={onOpenActivity}
+            style={styles.actionBtn}
+            variant="primary"
           />
         ) : null}
       </View>
@@ -140,73 +176,105 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.textSecondary,
   },
-  segmentRail: {
+  searchBar: {
     flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingHorizontal: 12,
+    gap: 8,
+    borderRadius: 12,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    padding: 4,
-    gap: 4,
   },
-  segmentItem: {
+  searchBarFocused: {
+    borderColor: colors.brandPrimary,
+  },
+  searchInput: {
     flex: 1,
-    height: 36,
-    borderRadius: 9,
-    flexDirection: 'row',
+    fontFamily: fontFamilies.bodyRegular,
+    fontSize: 14,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+  },
+  clearIconBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
-  segmentItemActive: {
-    backgroundColor: colors.brandPrimary,
+  tabBar: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
+    marginTop: 2,
   },
-  segmentText: {
-    fontFamily: fontFamilies.bodySemiBold,
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  segmentTextActive: {
-    color: colors.textInverse,
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  emptyCard: {
-    backgroundColor: colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xl,
+  tabItem: {
+    flex: 1,
     alignItems: 'center',
     gap: 8,
+    paddingTop: 6,
   },
-  emptyIconCircle: {
-    width: 46,
-    height: 46,
+  tabLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tabText: {
+    fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 13.5,
+    color: colors.textSecondary,
+  },
+  tabTextActive: {
+    color: colors.textPrimary,
+  },
+  tabIndicator: {
+    height: 2.5,
+    width: '100%',
+    borderTopLeftRadius: 2,
+    borderTopRightRadius: 2,
+    backgroundColor: 'transparent',
+  },
+  tabIndicatorActive: {
+    backgroundColor: colors.brandPrimary,
+  },
+  emptyWrap: {
+    alignItems: 'center',
+    paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.lg,
+    gap: 10,
+  },
+  emptyIconRing: {
+    width: 56,
+    height: 56,
     borderRadius: radii.pill,
     backgroundColor: colors.brandTint,
+    borderWidth: 1,
+    borderColor: colors.brandBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
   emptyTitle: {
     fontFamily: fontFamilies.displayBold,
-    fontSize: 18,
-    lineHeight: 22,
+    fontSize: 19,
+    lineHeight: 23,
     color: colors.textPrimary,
     textAlign: 'center',
   },
   emptyDesc: {
     fontFamily: fontFamilies.bodyRegular,
     fontSize: 13.5,
-    lineHeight: 19,
+    lineHeight: 20,
     color: colors.textSecondary,
     textAlign: 'center',
+    maxWidth: 290,
   },
-  clearBtn: {
+  actionBtn: {
     marginTop: 6,
-    minWidth: 140,
+    minWidth: 156,
+    minHeight: 42,
   },
 });

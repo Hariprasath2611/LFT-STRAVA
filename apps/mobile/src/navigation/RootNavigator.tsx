@@ -79,7 +79,7 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
   function renderActiveTab(): React.JSX.Element {
     switch (activeTab) {
       case 'Explore':
-        return <ExploreScreen />;
+        return <ExploreScreen onOpenActivity={() => setActiveTab('Activity')} />;
       case 'Activity':
         return (
           <ActivityOverviewScreen
