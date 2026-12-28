@@ -58,8 +58,12 @@ function ProfileNavRow({
 }
 
 /**
- * Profile screen aligned to the compact Home visual system.
- * Uses real AuthContext user summary; zero fabricated activity totals or follower counts.
+ * Profile screen — open athlete identity composition:
+ * - Compact top bar with Settings gear matching Home
+ * - Open identity header (avatar, display handle, verification badges, resend link)
+ * - Unified architectural 2x2 KPI hairline grid (zero vs unavailable `—` distinct)
+ * - Grouped navigation card (Goals / Activity history) + outlined Edit profile CTA
+ * - Zero fabricated activity totals or follower counts
  */
 export function ProfileScreen({
   onOpenSettings,
@@ -84,8 +88,8 @@ export function ProfileScreen({
     >
       {/* Compact Header matching Home */}
       <View style={styles.headerRow}>
-        <Text numberOfLines={1} style={styles.title}>
-          {displayName}
+        <Text numberOfLines={1} style={styles.eyebrow}>
+          PROFILE
         </Text>
         <Pressable
           accessibilityLabel="Open settings"
@@ -99,11 +103,14 @@ export function ProfileScreen({
         </Pressable>
       </View>
 
-      {/* Compact Identity Card */}
-      <View style={styles.identityCard}>
+      {/* Open Athlete Identity Header (avoids heavy stacked boxes) */}
+      <View style={styles.identitySection}>
         <View style={styles.identityRow}>
           <Avatar name={displayName} size="lg" />
           <View style={styles.identityMeta}>
+            <Text numberOfLines={1} style={styles.displayName}>
+              {displayName}
+            </Text>
             <Text style={styles.handle}>@{username}</Text>
             <View style={styles.badgeRow}>
               <Badge label={`Level: ${user?.experienceLevel ?? 'new'}`} tone="brand" />
@@ -116,24 +123,22 @@ export function ProfileScreen({
         </View>
 
         {!user?.emailVerified ? (
-          <View style={styles.verifyRow}>
-            <Pressable
-              accessibilityLabel="Resend verification email"
-              accessibilityRole="button"
-              disabled={isBusy}
-              onPress={() => {
-                void resendVerificationEmail()
-                  .then((msg) => setVerifyNotice(msg))
-                  .catch(() => setVerifyNotice('Could not send email right now.'));
-              }}
-              style={({ pressed }) => [styles.verifyAction, pressed && styles.pressed]}
-            >
-              <Icon color={colors.brandPrimary} name="sync" size={iconSizes.sm} />
-              <Text style={styles.verifyText}>
-                {verifyNotice ?? 'Resend verification email'}
-              </Text>
-            </Pressable>
-          </View>
+          <Pressable
+            accessibilityLabel="Resend verification email"
+            accessibilityRole="button"
+            disabled={isBusy}
+            onPress={() => {
+              void resendVerificationEmail()
+                .then((msg) => setVerifyNotice(msg))
+                .catch(() => setVerifyNotice('Could not send email right now.'));
+            }}
+            style={({ pressed }) => [styles.verifyAction, pressed && styles.pressed]}
+          >
+            <Icon color={colors.brandPrimary} name="sync" size={iconSizes.sm} />
+            <Text style={styles.verifyText}>
+              {verifyNotice ?? 'Resend verification email'}
+            </Text>
+          </Pressable>
         ) : null}
       </View>
 
@@ -164,7 +169,7 @@ export function ProfileScreen({
         </View>
       </View>
 
-      {/* Compact Navigation List matching Home Overview */}
+      {/* Compact Navigation List */}
       <View style={styles.listCard}>
         <ProfileNavRow
           icon="target"
@@ -196,22 +201,21 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingTop: spacing.xs,
     paddingBottom: spacing.lg,
-    gap: 11,
+    gap: 12,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    minHeight: 38,
+    minHeight: 36,
     paddingTop: 2,
   },
-  title: {
-    flex: 1,
+  eyebrow: {
     fontFamily: fontFamilies.displayBoldItalic,
-    fontSize: 26,
-    lineHeight: 30,
-    letterSpacing: 0.1,
+    fontSize: 17,
+    lineHeight: 20,
+    letterSpacing: 0.4,
     color: colors.textPrimary,
   },
   gearButton: {
@@ -227,49 +231,51 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-  identityCard: {
-    backgroundColor: colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 12,
+  identitySection: {
+    gap: 10,
+    paddingVertical: 4,
   },
   identityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
   },
   identityMeta: {
     flex: 1,
-    gap: 6,
+    gap: 3,
+  },
+  displayName: {
+    fontFamily: fontFamilies.displayBoldItalic,
+    fontSize: 25,
+    lineHeight: 29,
+    color: colors.textPrimary,
   },
   handle: {
     fontFamily: fontFamilies.bodyMedium,
     fontSize: 13.5,
     color: colors.textSecondary,
+    marginBottom: 4,
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
   },
-  verifyRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-    paddingTop: 10,
-  },
   verifyAction: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.brandTint,
+    borderWidth: 1,
+    borderColor: colors.brandBorder,
   },
   verifyText: {
     fontFamily: fontFamilies.bodySemiBold,
-    fontSize: 13,
+    fontSize: 12.5,
     color: colors.brandPrimary,
   },
   kpiCard: {
