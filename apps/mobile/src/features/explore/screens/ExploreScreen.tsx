@@ -92,7 +92,7 @@ export function ExploreScreen({ onOpenActivity }: ExploreScreenProps): React.JSX
                 <Icon
                   active={active}
                   color={active ? colors.brandPrimary : colors.textSecondary}
-                  name={tab === 'routes' ? 'routes' : 'profile'}
+                  name={tab === 'routes' ? 'route' : 'profile'}
                   size={iconSizes.sm}
                 />
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
