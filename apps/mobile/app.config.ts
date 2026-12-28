@@ -43,6 +43,7 @@ const config: ExpoConfig = {
   scheme: 'lft-strava',
   userInterfaceStyle: 'dark',
   backgroundColor: '#080B09',
+  icon: './assets/icon.png',
   ios: {
     bundleIdentifier: 'com.luminaryforgetech.lftstrava',
     supportsTablet: false,
@@ -58,6 +59,11 @@ const config: ExpoConfig = {
   android: {
     package: 'com.luminaryforgetech.lftstrava',
     backgroundColor: '#080B09',
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#080B09',
+      monochromeImage: './assets/adaptive-icon-monochrome.png',
+    },
     permissions: [
       'ACCESS_COARSE_LOCATION',
       'ACCESS_FINE_LOCATION',
