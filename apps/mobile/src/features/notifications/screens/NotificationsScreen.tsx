@@ -24,7 +24,7 @@ export function NotificationsScreen({ onBack }: NotificationsScreenProps): React
   const { syncSummary } = useActivityData();
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
+    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="none" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
         subtitle="Activity alerts and sync updates."

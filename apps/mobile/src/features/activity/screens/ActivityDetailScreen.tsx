@@ -128,7 +128,13 @@ export function ActivityDetailScreen({
   );
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll testID="screen-activity-detail">
+    <ScreenContainer
+      edges={['top', 'bottom', 'left', 'right']}
+      motif="none"
+      reduceMotion={reduceMotion}
+      scroll
+      testID="screen-activity-detail"
+    >
       <ScreenHeader
         eyebrow={formatSportLabel(activity.sportType)}
         onBack={onBack}

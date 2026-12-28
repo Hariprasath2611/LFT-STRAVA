@@ -23,7 +23,12 @@ export function GoalsScreen({ onBack }: GoalsScreenProps): React.JSX.Element {
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
+    <ScreenContainer
+      edges={['top', 'bottom', 'left', 'right']}
+      motif="none"
+      reduceMotion={reduceMotion}
+      scroll
+    >
       <ScreenHeader
         onBack={onBack}
         subtitle="Weekly distance, time, and consistency."
@@ -55,7 +60,9 @@ export function GoalsScreen({ onBack }: GoalsScreenProps): React.JSX.Element {
 const styles = StyleSheet.create({
   noticeCard: {
     borderColor: colors.statusInfo,
-    backgroundColor: colors.statusInfoTint,
+    backgroundColor: '#101A24',
+    elevation: 0,
+    shadowOpacity: 0,
   },
   noticeText: {
     ...typography.body,

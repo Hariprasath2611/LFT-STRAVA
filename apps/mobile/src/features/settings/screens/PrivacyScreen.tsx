@@ -40,7 +40,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
+    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="none" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
         subtitle="Manage who sees your workouts and routes."

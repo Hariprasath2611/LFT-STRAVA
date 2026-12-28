@@ -30,7 +30,7 @@ export function EditProfileScreen({ onBack }: EditProfileScreenProps): React.JSX
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
-    <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
+    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="none" reduceMotion={reduceMotion} scroll>
       <ScreenHeader
         onBack={onBack}
         subtitle="Update how others see you."
