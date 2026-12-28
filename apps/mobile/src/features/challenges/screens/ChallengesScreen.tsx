@@ -12,6 +12,7 @@ import {
   radii,
   spacing,
 } from '../../../theme/tokens';
+import { useActivityData } from '../../activity/ActivityDataContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 
 type ChallengeSegment = 'active' | 'discover';
@@ -21,12 +22,18 @@ export interface ChallengesScreenProps {
 }
 
 /**
- * Challenges screen aligned to the compact Home visual system.
- * Honest empty states with real navigation to Personal goals (zero fabricated challenges).
+ * Challenges screen — distinct competitive-targets composition:
+ * - Condensed italic display header
+ * - Compact pill-rail segment switch (Active / Discover)
+ * - Honest empty state with real next action
+ * - Real personal workout count card linking to Goals (zero fabricated challenges)
  */
 export function ChallengesScreen({ onOpenGoals }: ChallengesScreenProps): React.JSX.Element {
   const { reduceMotion } = useAppPreferences();
+  const { activities } = useActivityData();
   const [segment, setSegment] = useState<ChallengeSegment>('active');
+
+  const completedCount = activities.filter((a) => a.status === 'completed').length;
 
   return (
     <ScreenContainer
@@ -41,7 +48,7 @@ export function ChallengesScreen({ onOpenGoals }: ChallengesScreenProps): React.
         <Text style={styles.subtitle}>Weekly and monthly targets.</Text>
       </View>
 
-      {/* Compact Segmented Rail matching Explore */}
+      {/* Compact Segmented Rail */}
       <View style={styles.segmentRail}>
         {(['active', 'discover'] as const).map((tab) => {
           const active = segment === tab;
@@ -86,7 +93,7 @@ export function ChallengesScreen({ onOpenGoals }: ChallengesScreenProps): React.
         <Text style={styles.emptyDesc}>
           {segment === 'active'
             ? "You haven't joined any challenges yet."
-            : 'Community challenges will appear here once live.'}
+            : 'Community challenges will appear here when available.'}
         </Text>
         {segment === 'active' ? (
           <Button
@@ -107,25 +114,37 @@ export function ChallengesScreen({ onOpenGoals }: ChallengesScreenProps): React.
         ) : null}
       </View>
 
-      {/* Useful Real Destination */}
-      {onOpenGoals ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Personal targets</Text>
-          <Pressable
-            accessibilityLabel="Goals"
-            accessibilityRole="button"
-            onPress={onOpenGoals}
-            style={({ pressed }) => [styles.goalCard, pressed && styles.goalCardPressed]}
-          >
-            <Icon color={colors.brandPrimary} name="target" size={22} />
-            <View style={styles.goalText}>
-              <Text style={styles.goalTitle}>Goals</Text>
-              <Text style={styles.goalSubtitle}>Set your own distance or time target</Text>
+      {/* Real Personal Progress Strip + Goals Destination */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Your pace</Text>
+        <View style={styles.progressCard}>
+          <View style={styles.progressTop}>
+            <View style={styles.progressIcon}>
+              <Icon color={colors.brandPrimary} name="activity" size={18} />
             </View>
-            <Icon color={colors.textSecondary} name="chevronRight" size={18} />
-          </Pressable>
+            <View style={styles.progressMeta}>
+              <Text style={styles.progressLabel}>Completed workouts</Text>
+              <Text style={styles.progressHint}>Tracked locally on this device</Text>
+            </View>
+            <Text style={styles.progressCount}>{completedCount}</Text>
+          </View>
+          {onOpenGoals ? (
+            <>
+              <View style={styles.divider} />
+              <Pressable
+                accessibilityLabel="Goals"
+                accessibilityRole="button"
+                onPress={onOpenGoals}
+                style={({ pressed }) => [styles.goalRow, pressed && styles.goalRowPressed]}
+              >
+                <Icon color={colors.brandPrimary} name="target" size={18} />
+                <Text style={styles.goalTitle}>Manage personal goals</Text>
+                <Icon color={colors.textSecondary} name="chevronRight" size={18} />
+              </Pressable>
+            </>
+          ) : null}
         </View>
-      ) : null}
+      </View>
     </ScreenContainer>
   );
 }
@@ -221,6 +240,7 @@ const styles = StyleSheet.create({
   ctaBtn: {
     marginTop: 6,
     minWidth: 164,
+    minHeight: 42,
   },
   section: {
     gap: 8,
@@ -233,34 +253,70 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     paddingHorizontal: 2,
   },
-  goalCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  progressCard: {
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: 15,
+    overflow: 'hidden',
+  },
+  progressTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 13,
     gap: 12,
   },
-  goalCardPressed: {
-    backgroundColor: colors.surfaceElevated,
+  progressIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: colors.brandTint,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  goalText: {
+  progressMeta: {
     flex: 1,
     gap: 1,
   },
-  goalTitle: {
+  progressLabel: {
     fontFamily: fontFamilies.bodySemiBold,
-    fontSize: 14.5,
+    fontSize: 14,
     lineHeight: 19,
     color: colors.textPrimary,
   },
-  goalSubtitle: {
+  progressHint: {
     fontFamily: fontFamilies.bodyRegular,
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 12,
+    lineHeight: 16,
     color: colors.textSecondary,
+  },
+  progressCount: {
+    fontFamily: fontFamilies.bodyBold,
+    fontSize: 24,
+    lineHeight: 28,
+    fontVariant: ['tabular-nums'],
+    color: colors.brandPrimary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.borderSubtle,
+    marginHorizontal: 14,
+  },
+  goalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  goalRowPressed: {
+    backgroundColor: colors.surfaceElevated,
+  },
+  goalTitle: {
+    flex: 1,
+    fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 14,
+    color: colors.textPrimary,
   },
 });
