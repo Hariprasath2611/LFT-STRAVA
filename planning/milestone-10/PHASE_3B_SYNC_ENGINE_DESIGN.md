@@ -232,3 +232,56 @@ Append **only** migration `v6` (never edit shipped `v1`–`v5`):
 - **Offline edits after an in-flight `create`:** If a user edits title while `create` is currently uploading `envelope`, the `update` job must wait until `create` finishes (`server_id` persisted) so `PATCH` executes with `expectedServerVersion = 1`.
 - **Conflict resolution UX decision (for Phase 7):** Confirm whether users should see a side-by-side modal (`Keep my edits` / `Use server version`) defaulting to the stricter visibility (`only_me > followers_only > everyone`).
 - **Pull / delta sync trigger:** Phase 2 `GET /api/v1/activities?updatedSinceUtc=...&includeDeleted=true` is live-verified; decide in a later phase whether pull-sync runs on foreground/pull-to-refresh automatically or after upload passes.
+
+---
+
+## 14. Phase 3B.2 Implementation Summary (Contracts & Storage Foundation)
+
+> **Status:** Complete & Verified (no update/delete network requests implemented yet)
+
+### 14.1 Shared Contract Changes (`packages/shared/src/sync-contracts.ts`)
+- Added `'cancelled'` to `SYNC_QUEUE_STATES`.
+- Added `'version_conflict'`, `'activity_deleted'`, and `'tombstone_confirmed'` to `SYNC_ERROR_CATEGORIES`.
+- Added `VersionConflictErrorData` (`currentVersion`, optional `serverActivity`), `ActivityDeletedErrorData` (`deletedAtUtc`, optional `serverVersion`), `SyncServerSnapshot`, `SyncUpdateQueuePayload` (preserving explicit `notes: null` vs omitted `notes` and `visibility`), and `SyncDeleteQueuePayload`.
+- Zero duplication; fully compatible with Phase 2 backend contracts; Firebase UID and internal PostgreSQL UUID remain distinct.
+
+### 14.2 SQLite Migration `v6` (`006_sync_queue_phase3b`)
+- SQLite does not support altering `CHECK` constraints in place, so `v6` performs a transactional table rebuild of `sync_queue` (`v1`–`v5` untouched).
+- Adds `'cancelled'` to the `state` `CHECK` constraint, plus `expected_server_version` (`>= 1` or `NULL`) and `server_snapshot_json`.
+- Copies all existing v5 columns and rows verbatim, preserving `op_uuid`, `payload_json`, `gps_cursor_seq`, `attempt_count`, and all activity records.
+- Recreates `ix_sync_queue_user_eligible` and `ix_sync_queue_entity`, adds `ix_sync_queue_user_entity_created (user_id, entity_id, created_at_utc)`, and passes `PRAGMA foreign_key_check`.
+- No PostgreSQL migrations added or modified.
+
+### 14.3 `SyncQueueRepository` Storage Foundation & Immutability Safeguards
+- Extended `SyncOutboxJob` / `mapRow` with `expectedServerVersion` and `serverSnapshot`.
+- Excluded `'cancelled'` from `getSummary()` unsynced totals and blocked manual retry on `'cancelled'` jobs.
+- Added:
+  - `setExpectedServerVersion()` — guarded by `state = 'pending' AND attempt_count = 0`.
+  - `saveServerSnapshot()` — persists canonical `serverActivity` or tombstone metadata.
+  - `markCancelled()` — cancels only non-uploading, non-synced rows (`pending`, `retry_wait`, `failed`, `conflict`).
+  - `coalescePendingUpdateJob()` — **strictly enforces `attempt_count === 0 && state === 'pending'`**; preserves `op_uuid`, explicit `notes: null` (clear vs omit), and `visibility`; refuses mutation once an operation has ever been attempted (even if reset to `pending` after timeout/retry).
+- Kept `listEligibleJobs()` filtering `op_type = 'create'` unchanged until Phase 3B.3/3B.4.
+
+### 14.4 API Error Metadata Parsing (`apps/mobile/src/services/api/authApi.ts`)
+- Added optional `data?: Record<string, unknown>` to `ApiClientError` and retained validated plain-object `body.error.data` in `parseErrorResponse()`.
+- Added safe validators `extractVersionConflictData()` (`409 VERSION_CONFLICT` → `{ currentVersion, serverActivity? }`) and `extractActivityDeletedData()` (`410 ACTIVITY_DELETED` → `{ deletedAtUtc, serverVersion? }`).
+- Zero tokens or sensitive payloads logged; no `PATCH`/`DELETE` API calls added yet.
+
+### 14.5 Status Display Compatibility (`syncStatusManager.ts`)
+- Added `case 'cancelled':` display mapping (`Cancelled`, neutral, `canRetry: false`).
+
+### 14.6 Test Evidence
+- Added `apps/mobile/test/syncStorageFoundation.spec.ts` (4 test suites covering v5→v6 migration preservation + FK integrity, `expectedServerVersion` / `serverSnapshot` / `cancelled` exclusion, strict `attempt_count === 0 && state === 'pending'` coalescing immutability + `notes: null` + `visibility`, and `ApiClientError` `409`/`410` metadata extraction + malformed rejection).
+- Updated `apps/mobile/test/localActivityRepository.spec.ts` migration expectation to `[1, 2, 3, 4, 5, 6]` / version `6`.
+- Validation:
+  - `pnpm build` — **PASS (exit 0)** (`shared`, `api`, `worker`).
+  - `pnpm typecheck` — **PASS (exit 0)** (`shared`, `api`, `worker`, `mobile`).
+  - `pnpm lint` — **PASS (exit 0)**.
+  - Focused SQLite tests (`localActivityRepository.spec.ts`, `syncStorageFoundation.spec.ts`) — **PASS (exit 0): 2/2 suites, 8/8 tests**.
+  - `pnpm test` — **PASS (exit 0): 25/25 suites, 129/129 tests** (`shared`: 11, `api`: 31, `worker`: 3, `mobile`: 84).
+
+### 14.7 Remaining Work for Phase 3B.3
+1. Update `LocalActivityRepository.updateActivity()` to queue full `{ title, notes, visibility, expectedServerVersion }` and coalesce safely via `coalescePendingUpdateJob()`.
+2. Update `LocalActivityRepository.softDeleteActivity()` to cancel pending `create`/`update` jobs on `local_only` delete (and un-attempted `update` jobs on synced delete) and store `expectedServerVersion`.
+3. Update `SyncQueueRepository.listEligibleJobs()` and `claimJob()` for dependency-ordered `create`/`update`/`delete` selection.
+4. Implement `ActivitySyncApi` (`Idempotency-Key`, `PATCH`, `DELETE`, `GET`), `syncErrorClassifier` (`410`), and `ActivitySyncService` `update`/`delete` execution in Phase 3B.4.
