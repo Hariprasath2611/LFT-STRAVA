@@ -53,7 +53,7 @@ export function IndoorActivityProvider({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const { user } = useAuth();
+  const { internalUserId, identityStatus } = useAuth();
   const { getRepositories, refresh } = useActivityData();
   const engineRef = useRef<IndoorManualEngine | null>(null);
   const engineUserRef = useRef<string | null>(null);
@@ -65,25 +65,27 @@ export function IndoorActivityProvider({
   const [error, setError] = useState<string | null>(null);
 
   const ensureEngine = useCallback(async (): Promise<IndoorManualEngine> => {
-    if (!user?.id) {
-      throw new Error('Sign in is required before recording an indoor workout.');
+    if (identityStatus !== 'verified' || !internalUserId) {
+      throw new Error(
+        'Connect to the internet once to verify your account before recording an indoor workout.',
+      );
     }
-    if (engineRef.current && engineUserRef.current === user.id) {
+    if (engineRef.current && engineUserRef.current === internalUserId) {
       return engineRef.current;
     }
 
     unsubRef.current?.();
     const { activityRepo, indoorRepo } = await getRepositories();
     const engine = new IndoorManualEngine({
-      userId: user.id,
+      userId: internalUserId,
       activityRepo,
       indoorRepo,
     });
     unsubRef.current = engine.subscribe((next) => setSnapshot(next));
     engineRef.current = engine;
-    engineUserRef.current = user.id;
+    engineUserRef.current = internalUserId;
     return engine;
-  }, [getRepositories, user?.id]);
+  }, [getRepositories, identityStatus, internalUserId]);
 
   // Lightweight 1 Hz UI display tick only when workout active or rest timer running.
   const shouldTick =

@@ -24,6 +24,13 @@ import {
   unconfiguredAppleFirebaseOAuthAdapter,
   type FirebaseMobileOAuthAdapter,
 } from '../../services/auth/firebaseOAuthAdapters';
+import {
+  defaultIdentityMappingStore,
+  validateBackendIdentityResponse,
+  type IdentityMappingStore,
+  type IdentityResolutionStatus,
+  type VerifiedIdentityMapping,
+} from '../../services/auth/identityMappingStore';
 import { createNitroGoogleOAuthAdapter } from '../../services/auth/nitroGoogleOAuthAdapter';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'authenticated';
@@ -31,6 +38,9 @@ export type AuthStatus = 'loading' | 'unauthenticated' | 'authenticated';
 export interface AuthContextValue {
   status: AuthStatus;
   user: AuthUserSummary | null;
+  internalUserId: string | null;
+  identityStatus: IdentityResolutionStatus;
+  identityError: string | null;
   sessionId: string | null;
   emailVerified: boolean;
   firebaseConfigured: boolean;
@@ -53,18 +63,28 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function toFallbackSummary(snapshot: FirebaseAuthUserSnapshot): AuthUserSummary {
-  const email = snapshot.email ?? '';
-  const fallbackName = snapshot.displayName?.trim() || email.split('@')[0] || 'Athlete';
+function toOfflineVerifiedSummary(
+  snapshot: FirebaseAuthUserSnapshot,
+  cached: VerifiedIdentityMapping,
+): AuthUserSummary {
+  const email = snapshot.email ?? cached.email ?? '';
+  const fallbackName =
+    cached.displayName?.trim() ||
+    snapshot.displayName?.trim() ||
+    email.split('@')[0] ||
+    'Athlete';
   return {
-    id: snapshot.uid,
-    firebaseUid: snapshot.uid,
+    id: cached.internalUserId,
+    firebaseUid: cached.firebaseUid,
     email,
-    emailVerified: snapshot.emailVerified,
+    emailVerified: snapshot.emailVerified || cached.emailVerified,
     role: 'user',
     status: 'active',
     displayName: fallbackName,
-    username: fallbackName.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_').slice(0, 28) || 'athlete',
+    username:
+      cached.username?.trim() ||
+      fallbackName.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_').slice(0, 28) ||
+      'athlete',
     experienceLevel: 'new',
   };
 }
@@ -90,13 +110,15 @@ export interface AuthProviderProps {
   firebaseAuthService?: FirebaseAuthService;
   googleAdapter?: FirebaseMobileOAuthAdapter;
   appleAdapter?: FirebaseMobileOAuthAdapter;
+  identityStore?: IdentityMappingStore;
 }
 
 /**
  * Sole mobile authentication context powered by Firebase JavaScript SDK.
  * - Restores persistent auth state via Firebase `onAuthStateChanged`.
- * - Maps Firebase UID to internal PostgreSQL user summary via `/api/v1/auth/me`.
- * - Falls back safely offline so local SQLite workouts remain viewable and recordable.
+ * - Maps Firebase UID strictly to verified internal PostgreSQL user UUID via `/api/v1/auth/me`.
+ * - Caches only the verified mapping in SecureStore for offline restarts (never tokens).
+ * - Never substitutes a raw Firebase UID as a local SQLite activity owner ID.
  * - Never deletes local SQLite activity records on logout.
  */
 export function AuthProvider({
@@ -104,6 +126,7 @@ export function AuthProvider({
   firebaseAuthService,
   googleAdapter,
   appleAdapter = unconfiguredAppleFirebaseOAuthAdapter,
+  identityStore = defaultIdentityMappingStore,
 }: AuthProviderProps): React.JSX.Element {
   const defaultGoogleAdapterRef = useRef<
     (FirebaseMobileOAuthAdapter & { signOutNative?: () => Promise<void> }) | null
@@ -121,6 +144,10 @@ export function AuthProvider({
 
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUserSummary | null>(null);
+  const [internalUserId, setInternalUserId] = useState<string | null>(null);
+  const [identityStatus, setIdentityStatus] =
+    useState<IdentityResolutionStatus>('unauthenticated');
+  const [identityError, setIdentityError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -133,12 +160,16 @@ export function AuthProvider({
   });
 
   const handleSessionRevoked = useCallback(() => {
+    void identityStore.clear().catch(() => undefined);
     void authService.logout().catch(() => undefined);
     setUser(null);
+    setInternalUserId(null);
+    setIdentityStatus('unauthenticated');
+    setIdentityError(null);
     setSessionId(null);
     setStatus('unauthenticated');
     setError('Your session expired or was revoked. Please sign in again.');
-  }, [authService]);
+  }, [authService, identityStore]);
 
   const apiClientRef = useRef<AuthApiClient | null>(null);
   if (!apiClientRef.current) {
@@ -151,26 +182,63 @@ export function AuthProvider({
 
   const hydrateInternalUser = useCallback(async (snapshot: FirebaseAuthUserSnapshot) => {
     const api = apiClientRef.current!;
+    setIdentityStatus((prev) => (prev === 'verified' ? prev : 'resolving'));
     try {
       const me = await api.getMe();
-      setUser(me);
+      const validation = validateBackendIdentityResponse(me, snapshot.uid);
+      if (!validation.ok) {
+        await identityStore.clear();
+        setUser(null);
+        setInternalUserId(null);
+        setIdentityStatus('unavailable');
+        setIdentityError('Unable to verify your account identity. Please reconnect and try again.');
+        setSessionId(snapshot.uid);
+        setStatus('authenticated');
+        setError('Unable to verify your account identity. Please reconnect and try again.');
+        return;
+      }
+      const saved = await identityStore.saveFromBackendMe(snapshot.uid, me);
+      setUser({ ...me, id: saved.internalUserId });
+      setInternalUserId(saved.internalUserId);
+      setIdentityStatus('verified');
+      setIdentityError(null);
       setSessionId(snapshot.uid);
       setStatus('authenticated');
       setError(null);
     } catch (err) {
       if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
+        await identityStore.clear();
         setUser(null);
+        setInternalUserId(null);
+        setIdentityStatus('unauthenticated');
+        setIdentityError(null);
         setSessionId(null);
         setStatus('unauthenticated');
         setError(toUserMessage(err));
         return;
       }
-      // Preserve offline access when server is temporarily unreachable.
-      setUser(toFallbackSummary(snapshot));
+      // Offline fallback: ONLY trust a previously verified cached internal UUID matching snapshot.uid.
+      const cached = await identityStore.readForFirebaseUid(snapshot.uid);
+      if (cached) {
+        setUser(toOfflineVerifiedSummary(snapshot, cached));
+        setInternalUserId(cached.internalUserId);
+        setIdentityStatus('verified');
+        setIdentityError(null);
+        setSessionId(snapshot.uid);
+        setStatus('authenticated');
+        return;
+      }
+      // Never substitute Firebase UID as internalUserId; expose explicit identity-not-ready state.
+      setUser(null);
+      setInternalUserId(null);
+      setIdentityStatus('unavailable');
+      setIdentityError(
+        'Connect to the internet once to verify your account before recording or syncing workouts.',
+      );
       setSessionId(snapshot.uid);
       setStatus('authenticated');
     }
-  }, []);
+  }, [identityStore]);
 
   useEffect(() => {
     let active = true;
@@ -193,7 +261,11 @@ export function AuthProvider({
     const unsubscribe = authService.subscribeAuthState((snapshot) => {
       if (!active) return;
       if (!snapshot) {
+        void identityStore.clear().catch(() => undefined);
         setUser(null);
+        setInternalUserId(null);
+        setIdentityStatus('unauthenticated');
+        setIdentityError(null);
         setSessionId(null);
         setStatus('unauthenticated');
         return;
@@ -327,39 +399,51 @@ export function AuthProvider({
     try {
       // Revoke server-side refresh tokens when online; never delete local SQLite activities.
       await apiClientRef.current!.logout().catch(() => undefined);
+      await identityStore.clear().catch(() => undefined);
       await authService.logout();
       if ('signOutNative' in resolvedGoogleAdapter && typeof resolvedGoogleAdapter.signOutNative === 'function') {
         await resolvedGoogleAdapter.signOutNative().catch(() => undefined);
       }
     } finally {
       setUser(null);
+      setInternalUserId(null);
+      setIdentityStatus('unauthenticated');
+      setIdentityError(null);
       setSessionId(null);
       setError(null);
       setStatus('unauthenticated');
       setIsBusy(false);
     }
-  }, [authService, resolvedGoogleAdapter]);
+  }, [authService, identityStore, resolvedGoogleAdapter]);
 
   const logoutAll = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
       await apiClientRef.current!.logoutAll().catch(() => undefined);
+      await identityStore.clear().catch(() => undefined);
       await authService.logout();
     } finally {
       setUser(null);
+      setInternalUserId(null);
+      setIdentityStatus('unauthenticated');
+      setIdentityError(null);
       setSessionId(null);
       setError(null);
       setStatus('unauthenticated');
       setIsBusy(false);
     }
-  }, [authService]);
+  }, [authService, identityStore]);
 
   const deleteAccount = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
       await apiClientRef.current!.deleteAccount();
+      await identityStore.clear().catch(() => undefined);
       await authService.logout().catch(() => undefined);
       setUser(null);
+      setInternalUserId(null);
+      setIdentityStatus('unauthenticated');
+      setIdentityError(null);
       setSessionId(null);
       setError(null);
       setStatus('unauthenticated');
@@ -369,12 +453,15 @@ export function AuthProvider({
     } finally {
       setIsBusy(false);
     }
-  }, [authService]);
+  }, [authService, identityStore]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       user,
+      internalUserId,
+      identityStatus,
+      identityError,
       sessionId,
       emailVerified: Boolean(user?.emailVerified),
       firebaseConfigured,
@@ -402,6 +489,9 @@ export function AuthProvider({
       forgotPassword,
       getApiClient,
       getIdToken,
+      identityError,
+      identityStatus,
+      internalUserId,
       isBusy,
       linkOAuthAccount,
       login,

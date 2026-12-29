@@ -27,7 +27,7 @@ export function GpsTrackingProvider({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const { user } = useAuth();
+  const { internalUserId, identityStatus } = useAuth();
   const { getRepositories, refresh } = useActivityData();
   const providerRef = useRef<ExpoLocationProviderAdapter | null>(null);
   const engineRef = useRef<OutdoorGpsEngine | null>(null);
@@ -41,10 +41,12 @@ export function GpsTrackingProvider({
   const [error, setError] = useState<string | null>(null);
 
   const ensureEngine = useCallback(async (): Promise<OutdoorGpsEngine> => {
-    if (!user?.id) {
-      throw new Error('Sign in is required before starting GPS recording.');
+    if (identityStatus !== 'verified' || !internalUserId) {
+      throw new Error(
+        'Connect to the internet once to verify your account before starting GPS recording.',
+      );
     }
-    if (engineRef.current && engineUserRef.current === user.id) {
+    if (engineRef.current && engineUserRef.current === internalUserId) {
       return engineRef.current;
     }
 
@@ -54,16 +56,16 @@ export function GpsTrackingProvider({
     providerRef.current = provider;
 
     const engine = new OutdoorGpsEngine({
-      userId: user.id,
+      userId: internalUserId,
       activityRepo,
       gpsPointRepo,
       locationProvider: provider,
     });
     unsubRef.current = engine.subscribe((next) => setSnapshot(next));
     engineRef.current = engine;
-    engineUserRef.current = user.id;
+    engineUserRef.current = internalUserId;
     return engine;
-  }, [getRepositories, user?.id]);
+  }, [getRepositories, identityStatus, internalUserId]);
 
   // Lightweight UI timer tick only while actively recording (no GPS math in React).
   useEffect(() => {

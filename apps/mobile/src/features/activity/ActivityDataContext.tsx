@@ -63,7 +63,7 @@ export function ActivityDataProvider({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const { user, status, getApiClient } = useAuth();
+  const { status, internalUserId, identityStatus, identityError, getApiClient } = useAuth();
   const dbRef = useRef<SqliteExecutor | null>(null);
   const repoRef = useRef<LocalActivityRepository | null>(null);
   const gpsRepoRef = useRef<LocalGpsPointRepository | null>(null);
@@ -80,7 +80,11 @@ export function ActivityDataProvider({
   const syncNowPromiseRef = useRef<Promise<void> | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
 
-  activeUserIdRef.current = status === 'authenticated' && user?.id ? user.id : null;
+  const verifiedUserId =
+    status === 'authenticated' && identityStatus === 'verified' && internalUserId
+      ? internalUserId
+      : null;
+  activeUserIdRef.current = verifiedUserId;
 
   const [activities, setActivities] = useState<ActivityDomainRecord[]>([]);
   const [syncSummary, setSyncSummary] = useState<SyncQueueSummary>(EMPTY_SYNC_SUMMARY);
@@ -181,13 +185,15 @@ export function ActivityDataProvider({
 
   const refresh = useCallback(
     async (filter?: ActivityHistoryFilter): Promise<void> => {
-      if (status !== 'authenticated' || !user?.id) {
+      if (!verifiedUserId) {
         setActivities([]);
         setSyncSummary(EMPTY_SYNC_SUMMARY);
         setInterruptedSession(null);
         setLastSyncError(null);
         setIsOffline(false);
-        setLoadError(null);
+        setLoadError(
+          status === 'authenticated' && identityStatus === 'unavailable' ? identityError : null,
+        );
         return;
       }
 
@@ -195,10 +201,10 @@ export function ActivityDataProvider({
       setLoadError(null);
       try {
         const { activityRepo: repo, syncQueueRepo } = await ensureRepositories();
-        const recovery = await repo.recoverInterruptedState(user.id);
+        const recovery = await repo.recoverInterruptedState(verifiedUserId);
         const [rows, summary] = await Promise.all([
-          repo.listActivities(user.id, filter),
-          syncQueueRepo.getSummary(user.id),
+          repo.listActivities(verifiedUserId, filter),
+          syncQueueRepo.getSummary(verifiedUserId),
         ]);
         setInterruptedSession(recovery.interruptedSession);
         setActivities(rows);
@@ -212,18 +218,18 @@ export function ActivityDataProvider({
         setIsLoading(false);
       }
     },
-    [ensureRepositories, status, user?.id],
+    [ensureRepositories, identityError, identityStatus, status, verifiedUserId],
   );
 
   const syncNow = useCallback((): Promise<void> => {
-    if (status !== 'authenticated' || !user?.id) {
+    if (!verifiedUserId) {
       return Promise.resolve();
     }
     if (syncNowPromiseRef.current) {
       return syncNowPromiseRef.current;
     }
 
-    const userId = user.id;
+    const userId = verifiedUserId;
     const promise = (async () => {
       setIsSyncing(true);
       try {
@@ -247,15 +253,15 @@ export function ActivityDataProvider({
 
     syncNowPromiseRef.current = promise;
     return promise;
-  }, [ensureCoordinator, ensureRepositories, status, user?.id]);
+  }, [ensureCoordinator, ensureRepositories, verifiedUserId]);
 
   const retrySyncForActivity = useCallback(
     async (activityId: string): Promise<void> => {
-      if (status !== 'authenticated' || !user?.id) {
+      if (!verifiedUserId) {
         return;
       }
       const { syncQueueRepo } = await ensureRepositories();
-      const job = await syncQueueRepo.getLatestJobForActivity(user.id, activityId);
+      const job = await syncQueueRepo.getLatestJobForActivity(verifiedUserId, activityId);
       if (!job) {
         return;
       }
@@ -267,69 +273,69 @@ export function ActivityDataProvider({
         setIsOffline(report.offlinePaused);
         setLastSyncError(report.lastError);
         const { activityRepo } = await ensureRepositories();
-        const rows = await activityRepo.listActivities(user.id);
+        const rows = await activityRepo.listActivities(verifiedUserId);
         setActivities(rows);
       } finally {
         setIsSyncing(false);
       }
     },
-    [ensureCoordinator, ensureRepositories, status, user?.id],
+    [ensureCoordinator, ensureRepositories, verifiedUserId],
   );
 
   const getLatestSyncJob = useCallback(
     async (activityId: string): Promise<SyncOutboxJob | null> => {
-      if (status !== 'authenticated' || !user?.id) {
+      if (!verifiedUserId) {
         return null;
       }
       const { syncQueueRepo } = await ensureRepositories();
-      return syncQueueRepo.getLatestJobForActivity(user.id, activityId);
+      return syncQueueRepo.getLatestJobForActivity(verifiedUserId, activityId);
     },
-    [ensureRepositories, status, user?.id],
+    [ensureRepositories, verifiedUserId],
   );
 
   const listFiltered = useCallback(
     async (filter: ActivityHistoryFilter): Promise<ActivityDomainRecord[]> => {
-      if (status !== 'authenticated' || !user?.id) {
+      if (!verifiedUserId) {
         return [];
       }
       const { activityRepo: repo } = await ensureRepositories();
-      return repo.listActivities(user.id, filter);
+      return repo.listActivities(verifiedUserId, filter);
     },
-    [ensureRepositories, status, user?.id],
+    [ensureRepositories, verifiedUserId],
   );
 
   const loadActivityDetail = useCallback(
     async (activityId: string): Promise<ActivityDetailViewModel | null> => {
-      if (status !== 'authenticated' || !user?.id) {
+      if (!verifiedUserId) {
         return null;
       }
       const { activityRepo, gpsPointRepo, indoorRepo } = await ensureRepositories();
       const loader = new LocalActivityDetailRepository(activityRepo, gpsPointRepo, indoorRepo);
-      return loader.loadActivityDetail(user.id, activityId);
+      return loader.loadActivityDetail(verifiedUserId, activityId);
     },
-    [ensureRepositories, status, user?.id],
+    [ensureRepositories, verifiedUserId],
   );
 
   const loadPersonalRecordCandidates = useCallback(async (): Promise<PersonalRecordCandidate[]> => {
-    if (status !== 'authenticated' || !user?.id) {
+    if (!verifiedUserId) {
       return [];
     }
     const { activityRepo, gpsPointRepo, indoorRepo } = await ensureRepositories();
     const loader = new LocalActivityDetailRepository(activityRepo, gpsPointRepo, indoorRepo);
-    return loader.loadPersonalRecordCandidates(user.id);
-  }, [ensureRepositories, status, user?.id]);
+    return loader.loadPersonalRecordCandidates(verifiedUserId);
+  }, [ensureRepositories, verifiedUserId]);
 
   useEffect(() => {
     void refresh().then(() => {
-      if (status === 'authenticated' && user?.id) {
+      if (verifiedUserId) {
         void syncNow();
       }
     });
-  }, [refresh, status, syncNow, user?.id]);
+  }, [refresh, syncNow, verifiedUserId]);
 
   // Trigger foreground sync when app returns to active state (no extra native deps).
   useEffect(() => {
-    if (status !== 'authenticated' || !user?.id) {
+    if (!verifiedUserId) {
       return;
     }
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -338,7 +344,7 @@ export function ActivityDataProvider({
       }
     });
     return () => sub.remove();
-  }, [status, syncNow, user?.id]);
+  }, [syncNow, verifiedUserId]);
 
   const value = useMemo<ActivityDataContextValue>(
     () => ({
