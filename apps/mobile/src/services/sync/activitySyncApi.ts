@@ -1,6 +1,9 @@
 import {
   SYNC_LIMITS,
   type ActivitySyncStatusResponse,
+  type DeleteActivityResponse,
+  type ListActivitiesQuery,
+  type ListActivitiesResponse,
   type SyncActivityAckResponse,
   type SyncActivityEnvelopeRequest,
   type SyncDetailsAckResponse,
@@ -8,6 +11,8 @@ import {
   type SyncGpsBatchResponse,
   type SyncGymDetailsRequest,
   type SyncSwimDetailsRequest,
+  type UpdateActivityRequest,
+  type UpdateActivityResponse,
 } from '@lft-strava/shared';
 
 export interface AuthenticatedHttpClient {
@@ -18,9 +23,23 @@ export interface AuthenticatedHttpClient {
   ): Promise<T>;
 }
 
+function buildIdempotencyHeaders(
+  idempotencyKey?: string,
+  ifMatchVersion?: number,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+  if (typeof ifMatchVersion === 'number' && Number.isInteger(ifMatchVersion) && ifMatchVersion >= 1) {
+    headers['If-Match'] = `"${ifMatchVersion}"`;
+  }
+  return headers;
+}
+
 /**
- * Thin API adapter for Milestone 09 activity synchronization endpoints.
- * Reuses AuthApiClient's single-flight token refresh lock; never logs tokens or GPS coords.
+ * API adapter for Milestone 10 activity synchronization endpoints.
+ * Reuses AuthApiClient's single-flight Firebase ID token refresh; never stores or logs tokens or GPS coords.
  */
 export class ActivitySyncApi {
   constructor(
@@ -28,26 +47,106 @@ export class ActivitySyncApi {
     private readonly timeoutMs: number = SYNC_LIMITS.REQUEST_TIMEOUT_MS,
   ) {}
 
-  uploadEnvelope(payload: SyncActivityEnvelopeRequest): Promise<SyncActivityAckResponse> {
+  uploadEnvelope(
+    payload: SyncActivityEnvelopeRequest,
+    idempotencyKey?: string,
+  ): Promise<SyncActivityAckResponse> {
     return this.http.authenticatedRequest<SyncActivityAckResponse>(
       '/activities/sync',
-      { method: 'POST', body: JSON.stringify(payload) },
+      {
+        method: 'POST',
+        headers: buildIdempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      },
       { timeoutMs: this.timeoutMs },
     );
   }
 
-  uploadGpsBatch(serverId: string, payload: SyncGpsBatchRequest): Promise<SyncGpsBatchResponse> {
+  updateActivity(
+    serverId: string,
+    payload: UpdateActivityRequest,
+    idempotencyKey: string,
+  ): Promise<UpdateActivityResponse> {
+    return this.http.authenticatedRequest<UpdateActivityResponse>(
+      `/activities/${encodeURIComponent(serverId)}`,
+      {
+        method: 'PATCH',
+        headers: buildIdempotencyHeaders(idempotencyKey, payload.expectedVersion),
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: this.timeoutMs },
+    );
+  }
+
+  deleteActivity(
+    serverId: string,
+    expectedVersion: number,
+    idempotencyKey: string,
+  ): Promise<DeleteActivityResponse> {
+    const query = `expectedVersion=${encodeURIComponent(String(expectedVersion))}`;
+    return this.http.authenticatedRequest<DeleteActivityResponse>(
+      `/activities/${encodeURIComponent(serverId)}?${query}`,
+      {
+        method: 'DELETE',
+        headers: buildIdempotencyHeaders(idempotencyKey, expectedVersion),
+      },
+      { timeoutMs: this.timeoutMs },
+    );
+  }
+
+  listActivities(query: ListActivitiesQuery = {}): Promise<ListActivitiesResponse> {
+    const params: string[] = [];
+    if (query.limit !== undefined) {
+      params.push(`limit=${encodeURIComponent(String(query.limit))}`);
+    }
+    if (query.cursor) {
+      params.push(`cursor=${encodeURIComponent(query.cursor)}`);
+    }
+    if (query.sportType) {
+      params.push(`sportType=${encodeURIComponent(query.sportType)}`);
+    }
+    if (query.updatedSinceUtc) {
+      params.push(`updatedSinceUtc=${encodeURIComponent(query.updatedSinceUtc)}`);
+    }
+    if (query.includeDeleted !== undefined) {
+      params.push(`includeDeleted=${query.includeDeleted ? 'true' : 'false'}`);
+    }
+    const qs = params.length > 0 ? `?${params.join('&')}` : '';
+    return this.http.authenticatedRequest<ListActivitiesResponse>(
+      `/activities${qs}`,
+      { method: 'GET' },
+      { timeoutMs: this.timeoutMs },
+    );
+  }
+
+  uploadGpsBatch(
+    serverId: string,
+    payload: SyncGpsBatchRequest,
+    idempotencyKey?: string,
+  ): Promise<SyncGpsBatchResponse> {
     return this.http.authenticatedRequest<SyncGpsBatchResponse>(
       `/activities/${encodeURIComponent(serverId)}/gps/batch`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      {
+        method: 'POST',
+        headers: buildIdempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      },
       { timeoutMs: this.timeoutMs },
     );
   }
 
-  syncGymDetails(serverId: string, payload: SyncGymDetailsRequest): Promise<SyncDetailsAckResponse> {
+  syncGymDetails(
+    serverId: string,
+    payload: SyncGymDetailsRequest,
+    idempotencyKey?: string,
+  ): Promise<SyncDetailsAckResponse> {
     return this.http.authenticatedRequest<SyncDetailsAckResponse>(
       `/activities/${encodeURIComponent(serverId)}/gym`,
-      { method: 'PUT', body: JSON.stringify(payload) },
+      {
+        method: 'PUT',
+        headers: buildIdempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      },
       { timeoutMs: this.timeoutMs },
     );
   }
@@ -55,10 +154,15 @@ export class ActivitySyncApi {
   syncSwimDetails(
     serverId: string,
     payload: SyncSwimDetailsRequest,
+    idempotencyKey?: string,
   ): Promise<SyncDetailsAckResponse> {
     return this.http.authenticatedRequest<SyncDetailsAckResponse>(
       `/activities/${encodeURIComponent(serverId)}/swimming`,
-      { method: 'PUT', body: JSON.stringify(payload) },
+      {
+        method: 'PUT',
+        headers: buildIdempotencyHeaders(idempotencyKey),
+        body: JSON.stringify(payload),
+      },
       { timeoutMs: this.timeoutMs },
     );
   }

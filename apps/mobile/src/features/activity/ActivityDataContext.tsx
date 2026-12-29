@@ -260,24 +260,34 @@ export function ActivityDataProvider({
       if (!verifiedUserId) {
         return;
       }
+      if (syncNowPromiseRef.current) {
+        await syncNowPromiseRef.current;
+        return;
+      }
       const { syncQueueRepo } = await ensureRepositories();
       const job = await syncQueueRepo.getLatestJobForActivity(verifiedUserId, activityId);
       if (!job) {
         return;
       }
-      setIsSyncing(true);
-      try {
-        const coordinator = await ensureCoordinator();
-        const report = await coordinator.retryJob(job.opUuid);
-        setSyncSummary(report.summary);
-        setIsOffline(report.offlinePaused);
-        setLastSyncError(report.lastError);
-        const { activityRepo } = await ensureRepositories();
-        const rows = await activityRepo.listActivities(verifiedUserId);
-        setActivities(rows);
-      } finally {
-        setIsSyncing(false);
-      }
+      const userId = verifiedUserId;
+      const promise = (async () => {
+        setIsSyncing(true);
+        try {
+          const coordinator = await ensureCoordinator();
+          const report = await coordinator.retryJob(job.opUuid);
+          setSyncSummary(report.summary);
+          setIsOffline(report.offlinePaused);
+          setLastSyncError(report.lastError);
+          const { activityRepo } = await ensureRepositories();
+          const rows = await activityRepo.listActivities(userId);
+          setActivities(rows);
+        } finally {
+          setIsSyncing(false);
+          syncNowPromiseRef.current = null;
+        }
+      })();
+      syncNowPromiseRef.current = promise;
+      return promise;
     },
     [ensureCoordinator, ensureRepositories, verifiedUserId],
   );

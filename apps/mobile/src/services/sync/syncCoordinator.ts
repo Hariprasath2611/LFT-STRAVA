@@ -91,7 +91,7 @@ export class SyncCoordinator {
 
     const nowUtc = new Date(this.nowMs()).toISOString();
     await this.queueRepo.resetInterruptedUploads(userId, nowUtc);
-    const jobs = await this.queueRepo.listEligibleJobs(userId, nowUtc, 25);
+    const jobs = await this.queueRepo.listEligibleOrderedJobs(userId, nowUtc, 25);
 
     const outcomes: SyncJobOutcome[] = [];
     let offlinePaused = false;

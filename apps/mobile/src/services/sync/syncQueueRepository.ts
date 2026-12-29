@@ -436,17 +436,8 @@ export class SyncQueueRepository {
     nowUtc?: string;
   }): Promise<void> {
     const nowUtc = params.nowUtc ?? new Date().toISOString();
-    await this.db.withTransactionAsync(async () => {
-      await this.db.runAsync(
-        `UPDATE local_activities
-         SET sync_status = 'synced',
-             server_id = ?,
-             server_version = ?,
-             updated_at_utc = ?
-         WHERE user_id = ? AND id = ?`,
-        [params.serverId, params.serverVersion, nowUtc, params.userId, params.activityId],
-      );
-      await this.db.runAsync(
+    await this.db.withTransactionAsync(async (tx) => {
+      await tx.runAsync(
         `UPDATE sync_queue
          SET state = 'synced',
              sync_phase = 'done',
@@ -460,6 +451,69 @@ export class SyncQueueRepository {
          WHERE user_id = ? AND op_uuid = ?`,
         [nowUtc, nowUtc, params.userId, params.opUuid],
       );
+
+      // Keep activity `pending` if subsequent dependent update/delete operations remain unsettled.
+      const remaining = await tx.getFirstAsync<{ cnt: number }>(
+        `SELECT COUNT(*) AS cnt
+         FROM sync_queue
+         WHERE user_id = ?
+           AND entity_type = 'activity'
+           AND entity_id = ?
+           AND state NOT IN ('synced', 'cancelled')`,
+        [params.userId, params.activityId],
+      );
+      const nextActivitySyncStatus = Number(remaining?.cnt ?? 0) > 0 ? 'pending' : 'synced';
+
+      await tx.runAsync(
+        `UPDATE local_activities
+         SET sync_status = ?,
+             server_id = ?,
+             server_version = ?,
+             updated_at_utc = ?
+         WHERE user_id = ? AND id = ?`,
+        [nextActivitySyncStatus, params.serverId, params.serverVersion, nowUtc, params.userId, params.activityId],
+      );
+
+      // Safely advance ONLY un-attempted pending dependent jobs (`attempt_count = 0 && state = 'pending'`).
+      const pendingDependents = await tx.getAllAsync<{
+        op_uuid: string;
+        payload_json: string;
+      }>(
+        `SELECT op_uuid, payload_json
+         FROM sync_queue
+         WHERE user_id = ?
+           AND entity_type = 'activity'
+           AND entity_id = ?
+           AND op_type IN ('update', 'delete')
+           AND state = 'pending'
+           AND attempt_count = 0`,
+        [params.userId, params.activityId],
+      );
+      for (const dep of pendingDependents) {
+        let nextPayload: Record<string, unknown>;
+        try {
+          nextPayload = JSON.parse(dep.payload_json) as Record<string, unknown>;
+        } catch {
+          nextPayload = {};
+        }
+        nextPayload.expectedServerVersion = params.serverVersion;
+        if (nextPayload.serverId === null || nextPayload.serverId === undefined) {
+          if (dep.payload_json.includes('"serverId"')) {
+            nextPayload.serverId = params.serverId;
+          }
+        }
+        await tx.runAsync(
+          `UPDATE sync_queue
+           SET expected_server_version = ?,
+               payload_json = ?,
+               updated_at_utc = ?
+           WHERE user_id = ?
+             AND op_uuid = ?
+             AND state = 'pending'
+             AND attempt_count = 0`,
+          [params.serverVersion, JSON.stringify(nextPayload), nowUtc, params.userId, dep.op_uuid],
+        );
+      }
     });
   }
 

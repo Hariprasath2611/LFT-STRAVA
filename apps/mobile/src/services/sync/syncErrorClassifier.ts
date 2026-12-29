@@ -1,5 +1,9 @@
-import type { SyncErrorCategory } from '@lft-strava/shared';
-import { ApiClientError } from '../api/authApi';
+import type { SyncErrorCategory, SyncServerSnapshot } from '@lft-strava/shared';
+import {
+  ApiClientError,
+  extractActivityDeletedData,
+  extractVersionConflictData,
+} from '../api/authApi';
 
 export interface ClassifiedSyncError {
   category: SyncErrorCategory;
@@ -8,6 +12,8 @@ export interface ClassifiedSyncError {
   retryable: boolean;
   pauseQueue: boolean;
   isConflict: boolean;
+  tombstoneConfirmed?: boolean;
+  serverSnapshot?: SyncServerSnapshot | null;
   retryAfterSeconds: number | null;
   safeMessage: string;
 }
@@ -16,7 +22,10 @@ export interface ClassifiedSyncError {
  * Maps network, timeout, auth, and API errors into deterministic sync handling rules.
  * Never exposes stack traces, tokens, or raw internal server details to users.
  */
-export function classifySyncError(error: unknown): ClassifiedSyncError {
+export function classifySyncError(
+  error: unknown,
+  opType?: 'create' | 'update' | 'delete',
+): ClassifiedSyncError {
   if (error instanceof ApiClientError) {
     const status = error.status;
     if (status === 0 || error.code === 'NETWORK_ERROR') {
@@ -72,15 +81,59 @@ export function classifySyncError(error: unknown): ClassifiedSyncError {
     }
 
     if (status === 409) {
+      const normalizedCode = (error.code || 'CONFLICT').toUpperCase();
+      if (normalizedCode === 'VERSION_CONFLICT') {
+        const conflictData = extractVersionConflictData(error);
+        return {
+          category: 'version_conflict',
+          code: 'VERSION_CONFLICT',
+          httpStatus: 409,
+          retryable: false,
+          pauseQueue: false,
+          isConflict: true,
+          serverSnapshot: conflictData?.serverActivity ?? null,
+          retryAfterSeconds: null,
+          safeMessage: 'This workout was updated on another device. Review before overwriting.',
+        };
+      }
       return {
         category: 'idempotency_conflict',
-        code: error.code || 'CONFLICT',
+        code: normalizedCode,
         httpStatus: 409,
         retryable: false,
         pauseQueue: false,
         isConflict: true,
         retryAfterSeconds: null,
         safeMessage: 'This workout conflicts with an existing server record.',
+      };
+    }
+
+    if (status === 410) {
+      const deletedData = extractActivityDeletedData(error);
+      if (opType === 'delete') {
+        return {
+          category: 'tombstone_confirmed',
+          code: error.code || 'ACTIVITY_DELETED',
+          httpStatus: 410,
+          retryable: false,
+          pauseQueue: false,
+          isConflict: false,
+          tombstoneConfirmed: true,
+          serverSnapshot: deletedData,
+          retryAfterSeconds: null,
+          safeMessage: 'Workout was already deleted on the server.',
+        };
+      }
+      return {
+        category: 'activity_deleted',
+        code: error.code || 'ACTIVITY_DELETED',
+        httpStatus: 410,
+        retryable: false,
+        pauseQueue: false,
+        isConflict: true,
+        serverSnapshot: deletedData,
+        retryAfterSeconds: null,
+        safeMessage: 'This workout was deleted on another device.',
       };
     }
 
