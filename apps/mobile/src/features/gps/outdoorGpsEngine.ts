@@ -7,6 +7,7 @@ import type {
   OutdoorGpsPoint,
   OutdoorGpsSessionSnapshot,
 } from '@lft-strava/shared';
+import { UUID_V4_REGEX, generateSecureUuid } from '../../services/random';
 import type { LocalActivityRepository } from '../../services/storage/localActivityRepository';
 import type {
   LocalGpsPointRepository,
@@ -177,7 +178,10 @@ export class OutdoorGpsEngine implements OutdoorGpsActivityEngine {
     this.config = getSportGpsConfig(sportType, this.configOverrides);
     const now = this.nowUtc();
     const nowIso = now.toISOString();
-    const clientActivityId = `gps-${sessionUuid}`;
+    const normalizedSessionId = sessionUuid.trim().toLowerCase();
+    const clientActivityId = UUID_V4_REGEX.test(normalizedSessionId)
+      ? normalizedSessionId
+      : generateSecureUuid();
 
     const created = await this.activityRepo.createActivity({
       userId: this.userId,

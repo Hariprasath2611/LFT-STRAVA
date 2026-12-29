@@ -202,6 +202,10 @@ describe('IndoorManualEngine + real SQLite v4 persistence & crash recovery', () 
       const restored = await engine2.restoreInterruptedSession('sess-rec-gym');
       expect(restored?.kind).toBe('gym');
       expect(restored?.status).toBe('paused');
+      const gymAct = await repo2.getActivityById('user-rec-gym', restored!.activityId);
+      expect(gymAct?.clientActivityId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       if (restored?.kind === 'gym') {
         expect(restored.exercises).toHaveLength(1);
         expect(restored.exercises[0]?.sets).toHaveLength(1);

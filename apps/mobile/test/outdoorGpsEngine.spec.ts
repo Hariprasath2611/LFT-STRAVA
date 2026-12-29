@@ -307,6 +307,9 @@ describe('OutdoorGpsEngine integration tests (deterministic mock GPS + real SQLi
       // Never auto-completed on recovery!
       const act = await repo2.getActivityById('user-rec', restored!.activityId);
       expect(act?.status).toBe('paused');
+      expect(act?.clientActivityId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       await db2.closeAsync();
     } finally {
       rmSync(tempDir, { recursive: true, force: true });

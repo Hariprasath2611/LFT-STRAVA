@@ -9,7 +9,11 @@ import type {
   SwimPoolUnit,
   SwimSessionDraft,
 } from '@lft-strava/shared';
-import { generateSecureHexId } from '../../services/random';
+import {
+  UUID_V4_REGEX,
+  generateSecureHexId,
+  generateSecureUuid,
+} from '../../services/random';
 import type { LocalActivityRepository } from '../../services/storage/localActivityRepository';
 import type { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { ElapsedSessionClock } from '../gps/gpsCalculations';
@@ -229,7 +233,10 @@ export class IndoorManualEngine implements IndoorManualActivityEngine {
   async startGymWorkout(sessionUuid: string, title?: string): Promise<LiveGymSnapshot> {
     await this.assertNoConflictingSession(sessionUuid);
     const nowIso = this.nowUtc().toISOString();
-    const clientActivityId = `gym-${sessionUuid}`;
+    const normalizedSessionId = sessionUuid.trim().toLowerCase();
+    const clientActivityId = UUID_V4_REGEX.test(normalizedSessionId)
+      ? normalizedSessionId
+      : generateSecureUuid();
     const workoutTitle = title?.trim() || 'Gym workout';
 
     const created = await this.activityRepo.createActivity({
@@ -282,7 +289,10 @@ export class IndoorManualEngine implements IndoorManualActivityEngine {
     await this.assertNoConflictingSession(params.sessionUuid);
 
     const nowIso = this.nowUtc().toISOString();
-    const clientActivityId = `swim-${params.sessionUuid}`;
+    const normalizedSessionId = params.sessionUuid.trim().toLowerCase();
+    const clientActivityId = UUID_V4_REGEX.test(normalizedSessionId)
+      ? normalizedSessionId
+      : generateSecureUuid();
     const workoutTitle = params.title?.trim() || 'Pool swim';
 
     const created = await this.activityRepo.createActivity({
