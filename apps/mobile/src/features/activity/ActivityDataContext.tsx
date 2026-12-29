@@ -4,6 +4,7 @@ import type {
   ActivityConflictRecord,
   ActivityDomainRecord,
   ActivityHistoryFilter,
+  ActivityVisibility,
   ConflictMetadataValues,
   ConflictResolutionAction,
   LocalActiveSessionRecord,
@@ -63,6 +64,11 @@ export interface ActivityDataContextValue {
     mergedValues?: ConflictMetadataValues;
   }) => Promise<ResolveConflictResult | null>;
   dismissConflict: (conflictId: string) => Promise<void>;
+  updateActivityMetadata: (
+    activityId: string,
+    patch: { title: string; notes: string | null; visibility: ActivityVisibility },
+  ) => Promise<ActivityDomainRecord | null>;
+  deleteActivity: (activityId: string) => Promise<ActivityDomainRecord | null>;
   listFiltered: (filter: ActivityHistoryFilter) => Promise<ActivityDomainRecord[]>;
   loadActivityDetail: (activityId: string) => Promise<ActivityDetailViewModel | null>;
   loadPersonalRecordCandidates: () => Promise<PersonalRecordCandidate[]>;
@@ -399,6 +405,58 @@ export function ActivityDataProvider({
     [ensureRepositories, refresh, verifiedUserId],
   );
 
+  const updateActivityMetadata = useCallback(
+    async (
+      activityId: string,
+      patch: { title: string; notes: string | null; visibility: ActivityVisibility },
+    ): Promise<ActivityDomainRecord | null> => {
+      if (!verifiedUserId) {
+        return null;
+      }
+      const { activityRepo, conflictRepo } = await ensureRepositories();
+      const openConflict = await conflictRepo.getOpenConflictForActivity(verifiedUserId, activityId);
+      if (openConflict) {
+        throw new Error('Resolve the sync conflict before editing this workout.');
+      }
+      const current = await activityRepo.getActivityById(verifiedUserId, activityId);
+      if (!current) {
+        throw new Error('Workout not found.');
+      }
+      const updated = await activityRepo.updateActivity(verifiedUserId, activityId, {
+        expectedVersion: current.version,
+        title: patch.title,
+        notes: patch.notes,
+        visibility: patch.visibility,
+      });
+      await refresh();
+      void syncNow();
+      return updated;
+    },
+    [ensureRepositories, refresh, syncNow, verifiedUserId],
+  );
+
+  const deleteActivity = useCallback(
+    async (activityId: string): Promise<ActivityDomainRecord | null> => {
+      if (!verifiedUserId) {
+        return null;
+      }
+      const { activityRepo } = await ensureRepositories();
+      const current = await activityRepo.getActivityById(verifiedUserId, activityId);
+      if (!current) {
+        throw new Error('Workout not found.');
+      }
+      const deleted = await activityRepo.softDeleteActivity(
+        verifiedUserId,
+        activityId,
+        current.version,
+      );
+      await refresh();
+      void syncNow();
+      return deleted;
+    },
+    [ensureRepositories, refresh, syncNow, verifiedUserId],
+  );
+
   const listFiltered = useCallback(
     async (filter: ActivityHistoryFilter): Promise<ActivityDomainRecord[]> => {
       if (!verifiedUserId) {
@@ -481,6 +539,8 @@ export function ActivityDataProvider({
       getOpenConflictForActivity,
       resolveConflict,
       dismissConflict,
+      updateActivityMetadata,
+      deleteActivity,
       listFiltered,
       loadActivityDetail,
       loadPersonalRecordCandidates,
@@ -488,6 +548,7 @@ export function ActivityDataProvider({
     }),
     [
       activities,
+      deleteActivity,
       dismissConflict,
       ensureRepositories,
       getLatestSyncJob,
@@ -507,6 +568,7 @@ export function ActivityDataProvider({
       retrySyncForActivity,
       syncNow,
       syncSummary,
+      updateActivityMetadata,
     ],
   );
 
