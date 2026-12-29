@@ -53,6 +53,7 @@ function extractFirebaseErrorCode(error: unknown): string {
 export class FirebaseAdminService implements FirebaseTokenVerifier {
   private readonly projectId: string;
   private readonly serviceAccountJson: string;
+  private readonly credentialsPath: string;
   private readonly emulatorHost: string;
   private readonly checkRevoked: boolean;
   private app: App | null = null;
@@ -66,6 +67,7 @@ export class FirebaseAdminService implements FirebaseTokenVerifier {
   ) {
     this.projectId = config.get('FIREBASE_PROJECT_ID', { infer: true }).trim();
     this.serviceAccountJson = config.get('FIREBASE_SERVICE_ACCOUNT_JSON', { infer: true }).trim();
+    this.credentialsPath = (config.get('GOOGLE_APPLICATION_CREDENTIALS', { infer: true }) ?? '').trim();
     this.emulatorHost = config.get('FIREBASE_AUTH_EMULATOR_HOST', { infer: true }).trim();
     this.checkRevoked = config.get('FIREBASE_CHECK_REVOKED', { infer: true });
 
@@ -98,8 +100,12 @@ export class FirebaseAdminService implements FirebaseTokenVerifier {
       process.env.FIREBASE_AUTH_EMULATOR_HOST = this.emulatorHost;
     }
 
+    if (this.credentialsPath && !process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = this.credentialsPath;
+    }
+
     const hasEmulator = Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST || this.emulatorHost);
-    const hasAdcPath = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim());
+    const hasAdcPath = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim() || this.credentialsPath);
 
     if (!this.serviceAccountJson && !hasAdcPath && !hasEmulator) {
       this.logger.warn(

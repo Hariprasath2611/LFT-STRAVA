@@ -24,6 +24,7 @@ const envSchema = z.object({
   REDIS_PASSWORD: z.string().optional(),
   FIREBASE_PROJECT_ID: z.string().default(''),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().default(''),
+  GOOGLE_APPLICATION_CREDENTIALS: z.string().default(''),
   FIREBASE_CHECK_REVOKED: z
     .enum(['true', 'false'])
     .optional()

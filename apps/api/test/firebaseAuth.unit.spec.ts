@@ -14,9 +14,10 @@ import { Reflector } from '@nestjs/core';
 import type { ExecutionContext } from '@nestjs/common';
 import { AuthController } from '../src/modules/auth/auth.controller';
 import { JwtAuthGuard } from '../src/modules/auth/guards/jwt-auth.guard';
-import type {
-  FirebaseTokenVerifier,
-  VerifiedFirebaseToken,
+import {
+  FirebaseAdminService,
+  type FirebaseTokenVerifier,
+  type VerifiedFirebaseToken,
 } from '../src/modules/auth/services/firebase-admin.service';
 import type { FirebaseIdentityService } from '../src/modules/auth/services/firebase-identity.service';
 import type { AuthRepository } from '../src/modules/auth/repositories/auth.repository';
@@ -194,6 +195,33 @@ describe('Firebase Auth backend guard & retired endpoint unit tests', () => {
       expect(emitted).toContain('visible');
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('initializes FirebaseAdminService when GOOGLE_APPLICATION_CREDENTIALS is supplied via ConfigService', () => {
+    const prevCreds = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    try {
+      const cfg = {
+        get: (key: string) => {
+          if (key === 'FIREBASE_PROJECT_ID') return 'lft-strava-test';
+          if (key === 'FIREBASE_SERVICE_ACCOUNT_JSON') return '';
+          if (key === 'GOOGLE_APPLICATION_CREDENTIALS') return 'C:\\secrets\\fake-admin.json';
+          if (key === 'FIREBASE_AUTH_EMULATOR_HOST') return '';
+          if (key === 'FIREBASE_CHECK_REVOKED') return true;
+          return '';
+        },
+      } as unknown as ConfigService;
+      const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as AppLoggerService;
+      const svc = new FirebaseAdminService(cfg as never, logger);
+      expect(svc.isConfigured()).toBe(true);
+      expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe('C:\\secrets\\fake-admin.json');
+    } finally {
+      if (prevCreds === undefined) {
+        delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+      } else {
+        process.env.GOOGLE_APPLICATION_CREDENTIALS = prevCreds;
+      }
     }
   });
 });
