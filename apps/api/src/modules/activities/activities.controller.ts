@@ -1,27 +1,39 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
+  Query,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type {
   ActivitySyncStatusResponse,
+  DeleteActivityResponse,
+  ListActivitiesResponse,
   SyncActivityAckResponse,
   SyncDetailsAckResponse,
   SyncGpsBatchResponse,
+  UpdateActivityResponse,
 } from '@lft-strava/shared';
 import { ActivitiesRepository, type ActivityRecord } from '../../database/repositories/activities.repository';
 import { CurrentUser, type AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import {
+  DeleteActivityQueryDto,
+  ListActivitiesQueryDto,
+  UpdateActivityDto,
+} from './dto/activity-mutation.dto';
 import {
   SyncActivityEnvelopeDto,
   SyncGpsBatchDto,
@@ -32,7 +44,7 @@ import { ActivitySyncService } from './services/activity-sync.service';
 
 /**
  * Ownership-scoped activity read and idempotent synchronization endpoints.
- * Client-supplied user IDs are never trusted; ownership comes strictly from JWT.
+ * Client-supplied user IDs are never trusted; ownership comes strictly from verified Firebase UID mapping.
  */
 @Controller('activities')
 @UseGuards(JwtAuthGuard)
@@ -43,8 +55,47 @@ export class ActivitiesController {
   ) {}
 
   @Get()
-  listMyActivities(@CurrentUser() user: AuthenticatedUser): Promise<ActivityRecord[]> {
-    return this.activitiesRepository.findByUser(user.id, 50);
+  listMyActivities(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListActivitiesQueryDto,
+  ): Promise<ListActivitiesResponse> {
+    return this.activitySyncService.listActivities(user.id, query);
+  }
+
+  @Patch(':activityId')
+  @HttpCode(HttpStatus.OK)
+  updateActivity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' })) activityId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() dto: UpdateActivityDto,
+  ): Promise<UpdateActivityResponse> {
+    return this.activitySyncService.updateActivity(
+      user.id,
+      activityId,
+      idempotencyKey,
+      ifMatch,
+      dto,
+    );
+  }
+
+  @Delete(':activityId')
+  @HttpCode(HttpStatus.OK)
+  deleteActivity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' })) activityId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Query() query: DeleteActivityQueryDto,
+  ): Promise<DeleteActivityResponse> {
+    return this.activitySyncService.deleteActivity(
+      user.id,
+      activityId,
+      idempotencyKey,
+      ifMatch,
+      query.expectedVersion,
+    );
   }
 
   @Post('sync')

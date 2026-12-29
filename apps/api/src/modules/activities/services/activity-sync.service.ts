@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -8,14 +10,28 @@ import { createHash } from 'node:crypto';
 import {
   buildCanonicalActivityIdentityKey,
   getTrackingEngineForActivity,
+  SYNC_PAGINATION_LIMITS,
   type ActivitySyncStatusResponse,
+  type CanonicalActivityResponse,
+  type DeleteActivityResponse,
+  type ListActivitiesResponse,
   type SyncActivityAckResponse,
   type SyncDetailsAckResponse,
   type SyncGpsBatchResponse,
+  type UpdateActivityResponse,
 } from '@lft-strava/shared';
 import { DatabaseError } from '../../../database/database.errors';
 import { DatabaseService } from '../../../database/database.service';
+import {
+  ActivitiesRepository,
+  type ActivityCursorPosition,
+  type ActivityRecord,
+} from '../../../database/repositories/activities.repository';
 import { AppLoggerService } from '../../../logger/app-logger.service';
+import type {
+  ListActivitiesQueryDto,
+  UpdateActivityDto,
+} from '../dto/activity-mutation.dto';
 import type {
   SyncActivityEnvelopeDto,
   SyncGpsBatchDto,
@@ -26,8 +42,137 @@ import {
   ActivitySyncRepository,
   type SyncedActivityRow,
 } from '../repositories/activity-sync.repository';
+import { SyncIdempotencyRepository } from '../repositories/sync-idempotency.repository';
 
 const METERS_PER_YARD = 0.9144;
+const UUID_V4_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function encodeActivityCursor(pos: ActivityCursorPosition): string {
+  return Buffer.from(JSON.stringify(pos), 'utf8').toString('base64url');
+}
+
+export function decodeActivityCursor(
+  raw: string,
+  expectedMode: 'started' | 'updated',
+): ActivityCursorPosition {
+  let parsed: unknown;
+  try {
+    const decoded = Buffer.from(raw, 'base64url').toString('utf8');
+    parsed = JSON.parse(decoded);
+  } catch {
+    throw new BadRequestException({
+      error: 'INVALID_CURSOR',
+      message: 'Pagination cursor is malformed.',
+    });
+  }
+
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new BadRequestException({
+      error: 'INVALID_CURSOR',
+      message: 'Pagination cursor is malformed.',
+    });
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (obj.mode !== expectedMode || typeof obj.ts !== 'string' || typeof obj.id !== 'string') {
+    throw new BadRequestException({
+      error: 'INVALID_CURSOR',
+      message: 'Pagination cursor is invalid for this query.',
+    });
+  }
+
+  if (Number.isNaN(Date.parse(obj.ts)) || !UUID_V4_REGEX.test(obj.id)) {
+    throw new BadRequestException({
+      error: 'INVALID_CURSOR',
+      message: 'Pagination cursor contains invalid values.',
+    });
+  }
+
+  return {
+    mode: expectedMode,
+    ts: new Date(obj.ts).toISOString(),
+    id: obj.id,
+  };
+}
+
+export function parseIfMatchVersion(header?: string): number | undefined {
+  if (header === undefined || header.trim() === '') {
+    return undefined;
+  }
+  const normalized = header.trim().replace(/^W\//i, '').replaceAll(/^"|"$/g, '');
+  if (!/^\d+$/.test(normalized)) {
+    throw new BadRequestException({
+      error: 'INVALID_IF_MATCH',
+      message: 'If-Match header must be a positive integer activity version.',
+    });
+  }
+  const parsed = Number.parseInt(normalized, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new BadRequestException({
+      error: 'INVALID_IF_MATCH',
+      message: 'If-Match header must be a positive integer activity version.',
+    });
+  }
+  return parsed;
+}
+
+export function requireIdempotencyKey(header?: string): string {
+  const key = header?.trim() ?? '';
+  if (!UUID_V4_REGEX.test(key)) {
+    throw new BadRequestException({
+      error: 'INVALID_IDEMPOTENCY_KEY',
+      message: 'Idempotency-Key header must be a valid UUID v4.',
+    });
+  }
+  return key.toLowerCase();
+}
+
+export function computeMutationRequestHash(input: {
+  operationType: 'update' | 'delete';
+  activityId: string;
+  expectedVersion: number;
+  title?: string;
+  notes?: string | null;
+  visibility?: string;
+}): string {
+  const canonical = JSON.stringify({
+    op: input.operationType,
+    activityId: input.activityId.toLowerCase(),
+    expectedVersion: input.expectedVersion,
+    hasTitle: input.title !== undefined,
+    title: input.title ?? null,
+    hasNotes: input.notes !== undefined,
+    notes: input.notes ?? null,
+    hasVisibility: input.visibility !== undefined,
+    visibility: input.visibility ?? null,
+  });
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+export function toCanonicalActivityResponse(row: ActivityRecord): CanonicalActivityResponse {
+  return {
+    serverId: row.id,
+    clientActivityId: row.client_activity_id,
+    sportType: row.sport_type,
+    engineType: row.engine_type,
+    title: row.title,
+    notes: row.notes ?? null,
+    startedAtUtc: row.started_at_utc.toISOString(),
+    endedAtUtc: row.ended_at_utc.toISOString(),
+    localTimezone: row.local_timezone,
+    elapsedSeconds: row.elapsed_seconds,
+    movingSeconds: row.moving_seconds,
+    distanceMeters: Number(row.distance_meters),
+    elevationGainMeters:
+      row.elevation_gain_meters === null ? null : Number(row.elevation_gain_meters),
+    visibility: row.visibility,
+    processingStatus: row.processing_status,
+    version: row.version,
+    deletedAtUtc: row.deleted_at_utc ? row.deleted_at_utc.toISOString() : null,
+    updatedAtUtc: row.updated_at.toISOString(),
+  };
+}
 
 export function computeActivityPayloadHash(input: {
   sportType: SyncActivityEnvelopeDto['sportType'];
@@ -58,7 +203,384 @@ export class ActivitySyncService {
     private readonly database: DatabaseService,
     private readonly syncRepo: ActivitySyncRepository,
     private readonly logger: AppLoggerService,
+    private readonly activitiesRepo: ActivitiesRepository,
+    private readonly idempotencyRepo: SyncIdempotencyRepository,
   ) {}
+
+  async listActivities(
+    userId: string,
+    query: ListActivitiesQueryDto,
+  ): Promise<ListActivitiesResponse> {
+    const limit = query.limit ?? SYNC_PAGINATION_LIMITS.DEFAULT_PAGE_SIZE;
+    const isDelta = Boolean(query.updatedSinceUtc);
+    const mode: 'started' | 'updated' = isDelta ? 'updated' : 'started';
+
+    let updatedSinceIso: string | undefined;
+    if (query.updatedSinceUtc) {
+      const parsedMs = Date.parse(query.updatedSinceUtc);
+      if (Number.isNaN(parsedMs)) {
+        throw new BadRequestException('updatedSinceUtc must be a valid ISO-8601 UTC timestamp.');
+      }
+      updatedSinceIso = new Date(parsedMs).toISOString();
+    }
+
+    const cursor = query.cursor ? decodeActivityCursor(query.cursor, mode) : undefined;
+    const rows = await this.activitiesRepo.listPaginated(userId, {
+      limit,
+      sportType: query.sportType,
+      updatedSinceUtc: updatedSinceIso,
+      includeDeleted: query.includeDeleted ?? false,
+      cursor,
+    });
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && last
+        ? encodeActivityCursor({
+            mode,
+            ts: (isDelta ? last.updated_at : last.started_at_utc).toISOString(),
+            id: last.id,
+          })
+        : null;
+
+    return {
+      items: pageRows.map(toCanonicalActivityResponse),
+      nextCursor,
+      hasMore,
+      serverTimeUtc: new Date().toISOString(),
+    };
+  }
+
+  async updateActivity(
+    userId: string,
+    activityId: string,
+    idempotencyHeader: string | undefined,
+    ifMatchHeader: string | undefined,
+    dto: UpdateActivityDto,
+  ): Promise<UpdateActivityResponse> {
+    const idempotencyKey = requireIdempotencyKey(idempotencyHeader);
+    const ifMatchVersion = parseIfMatchVersion(ifMatchHeader);
+
+    if (ifMatchVersion !== undefined && ifMatchVersion !== dto.expectedVersion) {
+      throw new BadRequestException({
+        error: 'VERSION_MISMATCH',
+        message: 'If-Match header does not match expectedVersion.',
+      });
+    }
+
+    if (dto.title === undefined && dto.notes === undefined && dto.visibility === undefined) {
+      throw new BadRequestException(
+        'At least one mutable field (title, notes, visibility) must be provided.',
+      );
+    }
+
+    const requestHash = computeMutationRequestHash({
+      operationType: 'update',
+      activityId,
+      expectedVersion: dto.expectedVersion,
+      title: dto.title,
+      notes: dto.notes,
+      visibility: dto.visibility,
+    });
+
+    return this.database.withTransaction(async (client) => {
+      const reserved = await this.idempotencyRepo.reserveOrFetch(
+        {
+          userId,
+          idempotencyKey,
+          operationType: 'update',
+          entityId: activityId,
+          requestHash,
+        },
+        client,
+      );
+
+      if (reserved.state === 'existing') {
+        if (
+          reserved.record.operation_type !== 'update' ||
+          reserved.record.request_hash !== requestHash
+        ) {
+          throw new ConflictException({
+            error: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key was already used for a different request.',
+          });
+        }
+        if (reserved.record.status === 'completed' && reserved.record.response_body) {
+          const replayed = reserved.record.response_body as unknown as UpdateActivityResponse;
+          return { ...replayed, deduplicated: true };
+        }
+        throw new ConflictException({
+          error: 'IDEMPOTENCY_IN_PROGRESS',
+          message: 'A matching request is currently being processed.',
+        });
+      }
+
+      const existing = await this.activitiesRepo.findByIdForUser(userId, activityId, true, client);
+      if (!existing) {
+        throw new NotFoundException({
+          error: 'ACTIVITY_NOT_FOUND',
+          message: 'Activity not found.',
+        });
+      }
+      if (existing.deleted_at_utc !== null) {
+        throw new GoneException({
+          error: 'ACTIVITY_DELETED',
+          message: 'This activity was already deleted on the server.',
+          data: {
+            deletedAtUtc: existing.deleted_at_utc.toISOString(),
+            serverVersion: existing.version,
+          },
+        });
+      }
+
+      const updateResult = await this.activitiesRepo.updateWithVersionCheck(
+        userId,
+        activityId,
+        dto.expectedVersion,
+        {
+          title: dto.title,
+          notes: dto.notes,
+          visibility: dto.visibility,
+        },
+        client,
+      );
+
+      if (updateResult.status === 'not_found') {
+        const checkDeleted = await this.activitiesRepo.findByIdForUser(
+          userId,
+          activityId,
+          true,
+          client,
+        );
+        if (checkDeleted?.deleted_at_utc) {
+          throw new GoneException({
+            error: 'ACTIVITY_DELETED',
+            message: 'This activity was already deleted on the server.',
+            data: {
+              deletedAtUtc: checkDeleted.deleted_at_utc.toISOString(),
+              serverVersion: checkDeleted.version,
+            },
+          });
+        }
+        throw new NotFoundException({
+          error: 'ACTIVITY_NOT_FOUND',
+          message: 'Activity not found.',
+        });
+      }
+
+      if (updateResult.status === 'conflict') {
+        const latest = await this.activitiesRepo.findByIdForUser(userId, activityId, false, client);
+        throw new ConflictException({
+          error: 'VERSION_CONFLICT',
+          message: 'Activity has been modified on another device.',
+          data: {
+            currentVersion: updateResult.currentVersion,
+            ...(latest ? { serverActivity: toCanonicalActivityResponse(latest) } : {}),
+          },
+        });
+      }
+
+      const response: UpdateActivityResponse = {
+        serverId: updateResult.activity.id,
+        clientActivityId: updateResult.activity.client_activity_id,
+        title: updateResult.activity.title,
+        notes: updateResult.activity.notes ?? null,
+        visibility: updateResult.activity.visibility,
+        serverVersion: updateResult.activity.version,
+        deduplicated: false,
+        updatedAtUtc: updateResult.activity.updated_at.toISOString(),
+      };
+
+      await this.idempotencyRepo.markCompleted(
+        {
+          userId,
+          idempotencyKey,
+          entityId: updateResult.activity.id,
+          responseStatus: HttpStatus.OK,
+          responseBody: response as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+
+      // Never log private title/notes or raw idempotency keys.
+      this.logger.info(
+        'Activity updated',
+        { userId, activityId: updateResult.activity.id, serverVersion: response.serverVersion },
+        'ActivitySyncService',
+      );
+      return response;
+    });
+  }
+
+  async deleteActivity(
+    userId: string,
+    activityId: string,
+    idempotencyHeader: string | undefined,
+    ifMatchHeader: string | undefined,
+    expectedVersionQuery?: number,
+  ): Promise<DeleteActivityResponse> {
+    const idempotencyKey = requireIdempotencyKey(idempotencyHeader);
+    const ifMatchVersion = parseIfMatchVersion(ifMatchHeader);
+
+    if (
+      ifMatchVersion !== undefined &&
+      expectedVersionQuery !== undefined &&
+      ifMatchVersion !== expectedVersionQuery
+    ) {
+      throw new BadRequestException({
+        error: 'VERSION_MISMATCH',
+        message: 'If-Match header does not match expectedVersion query parameter.',
+      });
+    }
+
+    const expectedVersion = expectedVersionQuery ?? ifMatchVersion;
+    if (expectedVersion === undefined) {
+      throw new BadRequestException({
+        error: 'EXPECTED_VERSION_REQUIRED',
+        message: 'expectedVersion query parameter or If-Match header is required.',
+      });
+    }
+
+    const requestHash = computeMutationRequestHash({
+      operationType: 'delete',
+      activityId,
+      expectedVersion,
+    });
+
+    return this.database.withTransaction(async (client) => {
+      const reserved = await this.idempotencyRepo.reserveOrFetch(
+        {
+          userId,
+          idempotencyKey,
+          operationType: 'delete',
+          entityId: activityId,
+          requestHash,
+        },
+        client,
+      );
+
+      if (reserved.state === 'existing') {
+        if (
+          reserved.record.operation_type !== 'delete' ||
+          reserved.record.request_hash !== requestHash
+        ) {
+          throw new ConflictException({
+            error: 'IDEMPOTENCY_CONFLICT',
+            message: 'Idempotency-Key was already used for a different request.',
+          });
+        }
+        if (reserved.record.status === 'completed' && reserved.record.response_body) {
+          const replayed = reserved.record.response_body as unknown as DeleteActivityResponse;
+          return { ...replayed, deduplicated: true };
+        }
+        throw new ConflictException({
+          error: 'IDEMPOTENCY_IN_PROGRESS',
+          message: 'A matching request is currently being processed.',
+        });
+      }
+
+      const existing = await this.activitiesRepo.findByIdForUser(userId, activityId, true, client);
+      if (!existing) {
+        throw new NotFoundException({
+          error: 'ACTIVITY_NOT_FOUND',
+          message: 'Activity not found.',
+        });
+      }
+      if (existing.deleted_at_utc !== null) {
+        throw new GoneException({
+          error: 'ACTIVITY_DELETED',
+          message: 'This activity was already deleted on the server.',
+          data: {
+            deletedAtUtc: existing.deleted_at_utc.toISOString(),
+            serverVersion: existing.version,
+          },
+        });
+      }
+
+      const deleteResult = await this.activitiesRepo.softDeleteWithTombstone(
+        userId,
+        activityId,
+        expectedVersion,
+        client,
+      );
+
+      if (deleteResult === 'not_found') {
+        const checkDeleted = await this.activitiesRepo.findByIdForUser(
+          userId,
+          activityId,
+          true,
+          client,
+        );
+        if (checkDeleted?.deleted_at_utc) {
+          throw new GoneException({
+            error: 'ACTIVITY_DELETED',
+            message: 'This activity was already deleted on the server.',
+            data: {
+              deletedAtUtc: checkDeleted.deleted_at_utc.toISOString(),
+              serverVersion: checkDeleted.version,
+            },
+          });
+        }
+        throw new NotFoundException({
+          error: 'ACTIVITY_NOT_FOUND',
+          message: 'Activity not found.',
+        });
+      }
+
+      if (deleteResult === 'conflict') {
+        const latest = await this.activitiesRepo.findByIdForUser(userId, activityId, false, client);
+        throw new ConflictException({
+          error: 'VERSION_CONFLICT',
+          message: 'Activity has been modified on another device.',
+          data: {
+            currentVersion: latest?.version ?? existing.version,
+            ...(latest ? { serverActivity: toCanonicalActivityResponse(latest) } : {}),
+          },
+        });
+      }
+
+      const tombstoned = await this.activitiesRepo.findByIdForUser(
+        userId,
+        activityId,
+        true,
+        client,
+      );
+      if (!tombstoned || !tombstoned.deleted_at_utc) {
+        throw new NotFoundException({
+          error: 'ACTIVITY_NOT_FOUND',
+          message: 'Activity not found.',
+        });
+      }
+
+      const response: DeleteActivityResponse = {
+        serverId: tombstoned.id,
+        clientActivityId: tombstoned.client_activity_id,
+        serverVersion: tombstoned.version,
+        deletedAtUtc: tombstoned.deleted_at_utc.toISOString(),
+        deduplicated: false,
+      };
+
+      await this.idempotencyRepo.markCompleted(
+        {
+          userId,
+          idempotencyKey,
+          entityId: tombstoned.id,
+          responseStatus: HttpStatus.OK,
+          responseBody: response as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+
+      this.logger.info(
+        'Activity soft-deleted with tombstone',
+        { userId, activityId: tombstoned.id, serverVersion: response.serverVersion },
+        'ActivitySyncService',
+      );
+      return response;
+    });
+  }
 
   async upsertActivityEnvelope(
     userId: string,
@@ -144,9 +666,13 @@ export class ActivitySyncService {
     incomingHash: string,
   ): SyncActivityAckResponse {
     if (existing.deleted_at_utc !== null) {
-      throw new ConflictException({
+      throw new GoneException({
         error: 'ACTIVITY_DELETED',
         message: 'This activity was already deleted on the server.',
+        data: {
+          deletedAtUtc: existing.deleted_at_utc.toISOString(),
+          serverVersion: existing.version,
+        },
       });
     }
     if (existing.payload_hash && existing.payload_hash !== incomingHash) {

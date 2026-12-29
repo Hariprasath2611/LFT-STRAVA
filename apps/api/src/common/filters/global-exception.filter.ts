@@ -23,6 +23,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let code = 'INTERNAL_SERVER_ERROR';
     let message = 'An unexpected error occurred.';
     let details: ApiErrorDetail[] | undefined;
+    let data: Record<string, unknown> | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -42,6 +43,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         } else if (typeof body.message === 'string') {
           message = body.message;
         }
+        if (
+          typeof body.data === 'object' &&
+          body.data !== null &&
+          !Array.isArray(body.data)
+        ) {
+          data = body.data as Record<string, unknown>;
+        }
       }
     }
 
@@ -50,6 +58,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         code,
         message,
         ...(details ? { details } : {}),
+        ...(data ? { data } : {}),
         requestId,
         timestamp: new Date().toISOString(),
       },
