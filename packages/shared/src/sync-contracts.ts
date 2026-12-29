@@ -121,6 +121,8 @@ export interface VersionConflictErrorData {
 export interface ActivityDeletedErrorData {
   deletedAtUtc: string;
   serverVersion?: number;
+  serverId?: string;
+  clientActivityId?: string;
 }
 
 export type SyncServerSnapshot = CanonicalActivityResponse | ActivityDeletedErrorData;
@@ -265,6 +267,18 @@ export interface ActivitySyncStatusResponse {
   gpsSyncedPointCount: number;
   gymExerciseCount: number;
   swimLapCount: number;
+  updatedAtUtc: string;
+}
+
+export interface ActivityDetailsResponse {
+  activityId: string;
+  clientActivityId: string;
+  sportType: ActivityType;
+  engineType: TrackingEngineType;
+  serverVersion: number;
+  gpsPoints?: SyncGpsPointDto[];
+  gymExercises?: SyncGymExerciseDto[];
+  swimSession?: SyncSwimDetailsRequest | null;
   updatedAtUtc: string;
 }
 

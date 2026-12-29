@@ -471,4 +471,128 @@ describe('ActivitySync unit validation & idempotency hashing', () => {
     expect(deltaPage.hasMore).toBe(true);
     expect(decodeActivityCursor(deltaPage.nextCursor!, 'updated').id).toBe(r1.id);
   });
+
+  it('returns 410 ACTIVITY_DELETED on detail uploads and concurrent delete conflict race (BUG-05, BUG-10)', async () => {
+    const deletedRow = makeActivityRow({
+      deleted_at_utc: new Date('2026-12-29T06:00:00.000Z'),
+      version: 3,
+    });
+
+    const syncRepo = {
+      findByIdForUser: jest.fn(async () => deletedRow),
+      getGpsPointsForActivity: jest.fn(async () => []),
+      getGymDetailsForActivity: jest.fn(async () => []),
+      getSwimDetailsForActivity: jest.fn(async () => null),
+    } as unknown as ActivitySyncRepository;
+
+    const database = {
+      withTransaction: async <T>(fn: (client: unknown) => Promise<T>) => fn({}),
+    } as unknown as DatabaseService;
+
+    const activitiesRepo = {
+      findByIdForUser: jest.fn()
+        .mockResolvedValueOnce(makeActivityRow({ deleted_at_utc: null, version: 1 }))
+        .mockResolvedValueOnce(deletedRow),
+      updateWithVersionCheck: jest.fn(async () => ({ status: 'conflict' as const, currentVersion: 3 })),
+    } as unknown as ActivitiesRepository;
+
+    const idempotencyRepo = {
+      reserveOrFetch: jest.fn(async () => ({ state: 'reserved' as const })),
+      markCompleted: jest.fn(async () => undefined),
+    } as unknown as SyncIdempotencyRepository;
+
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as AppLoggerService;
+    const service = new ActivitySyncService(
+      database,
+      syncRepo,
+      logger,
+      activitiesRepo,
+      idempotencyRepo,
+    );
+
+    await expect(
+      service.uploadGpsBatch('22222222-2222-4222-8222-222222222222', deletedRow.id, {
+        points: [],
+        isFinalBatch: true,
+      }),
+    ).rejects.toThrow(GoneException);
+
+    await expect(
+      service.syncGymDetails('22222222-2222-4222-8222-222222222222', deletedRow.id, {
+        exercises: [],
+      }),
+    ).rejects.toThrow(GoneException);
+
+    await expect(
+      service.syncSwimDetails('22222222-2222-4222-8222-222222222222', deletedRow.id, {
+        poolLengthValue: 25,
+        poolLengthUnit: 'm',
+        entryMode: 'manual',
+        laps: [],
+      }),
+    ).rejects.toThrow(GoneException);
+
+    await expect(
+      service.updateActivity(
+        '22222222-2222-4222-8222-222222222222',
+        deletedRow.id,
+        randomUUID(),
+        '"1"',
+        { expectedVersion: 1, title: 'Race Edit' },
+      ),
+    ).rejects.toThrow(GoneException);
+  });
+
+  it('returns ownership-scoped hydration details for outdoor GPS, gym, and swimming activities', async () => {
+    const gpsRow = makeActivityRow({ sport_type: 'running', engine_type: 'outdoor_gps', version: 2 });
+    const gymRow = makeActivityRow({ sport_type: 'gym', engine_type: 'indoor_manual', version: 2 });
+    const swimRow = makeActivityRow({ sport_type: 'swimming', engine_type: 'indoor_manual', version: 2 });
+
+    const syncRepo = {
+      findByIdForUser: jest.fn()
+        .mockResolvedValueOnce(gpsRow)
+        .mockResolvedValueOnce(gymRow)
+        .mockResolvedValueOnce(swimRow),
+      getGpsPointsForActivity: jest.fn(async () => [
+        {
+          pointId: 'p1',
+          segmentIndex: 0,
+          sequenceNo: 1,
+          latitude: 12.97,
+          longitude: 77.59,
+          recordedAtUtc: '2026-12-28T05:00:05.000Z',
+        },
+      ]),
+      getGymDetailsForActivity: jest.fn(async () => [
+        {
+          exerciseCatalogId: 'squat',
+          exerciseName: 'Squat',
+          category: 'Legs',
+          exerciseOrder: 1,
+          sets: [],
+        },
+      ]),
+      getSwimDetailsForActivity: jest.fn(async () => ({
+        poolLengthValue: 25,
+        poolLengthUnit: 'm' as const,
+        entryMode: 'live_timer' as const,
+        laps: [{ lapNumber: 1, lapDurationSeconds: 28, recordedAtUtc: '2026-12-28T05:00:28.000Z' }],
+      })),
+    } as unknown as ActivitySyncRepository;
+
+    const service = new ActivitySyncService(
+      {} as DatabaseService,
+      syncRepo,
+      { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as AppLoggerService,
+      {} as ActivitiesRepository,
+      {} as SyncIdempotencyRepository,
+    );
+
+    const gps = await service.getActivityDetails(gpsRow.user_id, gpsRow.id);
+    expect(gps.gpsPoints).toHaveLength(1);
+    const gym = await service.getActivityDetails(gymRow.user_id, gymRow.id);
+    expect(gym.gymExercises).toHaveLength(1);
+    const swim = await service.getActivityDetails(swimRow.user_id, swimRow.id);
+    expect(swim.swimSession?.laps).toHaveLength(1);
+  });
 });

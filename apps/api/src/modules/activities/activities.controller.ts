@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type {
+  ActivityDetailsResponse,
   ActivitySyncStatusResponse,
   DeleteActivityResponse,
   ListActivitiesResponse,
@@ -143,6 +144,14 @@ export class ActivitiesController {
     @Param('activityId', new ParseUUIDPipe({ version: '4' })) activityId: string,
   ): Promise<ActivitySyncStatusResponse> {
     return this.activitySyncService.getActivitySyncStatus(user.id, activityId);
+  }
+
+  @Get(':activityId/details')
+  getActivityDetails(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' })) activityId: string,
+  ): Promise<ActivityDetailsResponse> {
+    return this.activitySyncService.getActivityDetails(user.id, activityId);
   }
 
   @Get(':activityId')

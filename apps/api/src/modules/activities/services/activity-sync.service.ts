@@ -11,6 +11,7 @@ import {
   buildCanonicalActivityIdentityKey,
   getTrackingEngineForActivity,
   SYNC_PAGINATION_LIMITS,
+  type ActivityDetailsResponse,
   type ActivitySyncStatusResponse,
   type CanonicalActivityResponse,
   type DeleteActivityResponse,
@@ -329,6 +330,8 @@ export class ActivitySyncService {
           error: 'ACTIVITY_DELETED',
           message: 'This activity was already deleted on the server.',
           data: {
+            serverId: existing.id,
+            clientActivityId: existing.client_activity_id,
             deletedAtUtc: existing.deleted_at_utc.toISOString(),
             serverVersion: existing.version,
           },
@@ -359,6 +362,8 @@ export class ActivitySyncService {
             error: 'ACTIVITY_DELETED',
             message: 'This activity was already deleted on the server.',
             data: {
+              serverId: checkDeleted.id,
+              clientActivityId: checkDeleted.client_activity_id,
               deletedAtUtc: checkDeleted.deleted_at_utc.toISOString(),
               serverVersion: checkDeleted.version,
             },
@@ -371,7 +376,20 @@ export class ActivitySyncService {
       }
 
       if (updateResult.status === 'conflict') {
-        const latest = await this.activitiesRepo.findByIdForUser(userId, activityId, false, client);
+        // Re-read with includeDeleted=true so concurrent soft-deletion returns 410 (fixes BUG-10).
+        const latest = await this.activitiesRepo.findByIdForUser(userId, activityId, true, client);
+        if (latest?.deleted_at_utc) {
+          throw new GoneException({
+            error: 'ACTIVITY_DELETED',
+            message: 'This activity was already deleted on the server.',
+            data: {
+              serverId: latest.id,
+              clientActivityId: latest.client_activity_id,
+              deletedAtUtc: latest.deleted_at_utc.toISOString(),
+              serverVersion: latest.version,
+            },
+          });
+        }
         throw new ConflictException({
           error: 'VERSION_CONFLICT',
           message: 'Activity has been modified on another device.',
@@ -493,6 +511,8 @@ export class ActivitySyncService {
           error: 'ACTIVITY_DELETED',
           message: 'This activity was already deleted on the server.',
           data: {
+            serverId: existing.id,
+            clientActivityId: existing.client_activity_id,
             deletedAtUtc: existing.deleted_at_utc.toISOString(),
             serverVersion: existing.version,
           },
@@ -518,6 +538,8 @@ export class ActivitySyncService {
             error: 'ACTIVITY_DELETED',
             message: 'This activity was already deleted on the server.',
             data: {
+              serverId: checkDeleted.id,
+              clientActivityId: checkDeleted.client_activity_id,
               deletedAtUtc: checkDeleted.deleted_at_utc.toISOString(),
               serverVersion: checkDeleted.version,
             },
@@ -530,7 +552,20 @@ export class ActivitySyncService {
       }
 
       if (deleteResult === 'conflict') {
-        const latest = await this.activitiesRepo.findByIdForUser(userId, activityId, false, client);
+        // Re-read with includeDeleted=true so concurrent soft-deletion returns 410 (fixes BUG-10).
+        const latest = await this.activitiesRepo.findByIdForUser(userId, activityId, true, client);
+        if (latest?.deleted_at_utc) {
+          throw new GoneException({
+            error: 'ACTIVITY_DELETED',
+            message: 'This activity was already deleted on the server.',
+            data: {
+              serverId: latest.id,
+              clientActivityId: latest.client_activity_id,
+              deletedAtUtc: latest.deleted_at_utc.toISOString(),
+              serverVersion: latest.version,
+            },
+          });
+        }
         throw new ConflictException({
           error: 'VERSION_CONFLICT',
           message: 'Activity has been modified on another device.',
@@ -670,6 +705,8 @@ export class ActivitySyncService {
         error: 'ACTIVITY_DELETED',
         message: 'This activity was already deleted on the server.',
         data: {
+          serverId: existing.id,
+          clientActivityId: existing.client_activity_id,
           deletedAtUtc: existing.deleted_at_utc.toISOString(),
           serverVersion: existing.version,
         },
@@ -684,15 +721,32 @@ export class ActivitySyncService {
     return toEnvelopeAck(existing, true);
   }
 
+  private async requireActiveActivity(userId: string, activityId: string): Promise<SyncedActivityRow> {
+    const activity = await this.syncRepo.findByIdForUser(userId, activityId, undefined, true);
+    if (!activity) {
+      throw new NotFoundException('Activity not found.');
+    }
+    if (activity.deleted_at_utc !== null) {
+      throw new GoneException({
+        error: 'ACTIVITY_DELETED',
+        message: 'This activity was already deleted on the server.',
+        data: {
+          serverId: activity.id,
+          clientActivityId: activity.client_activity_id,
+          deletedAtUtc: activity.deleted_at_utc.toISOString(),
+          serverVersion: activity.version,
+        },
+      });
+    }
+    return activity;
+  }
+
   async uploadGpsBatch(
     userId: string,
     activityId: string,
     dto: SyncGpsBatchDto,
   ): Promise<SyncGpsBatchResponse> {
-    const activity = await this.syncRepo.findByIdForUser(userId, activityId);
-    if (!activity) {
-      throw new NotFoundException('Activity not found.');
-    }
+    const activity = await this.requireActiveActivity(userId, activityId);
     if (activity.engine_type !== 'outdoor_gps') {
       throw new BadRequestException(
         `GPS trackpoints are not allowed for indoor sport "${activity.sport_type}".`,
@@ -755,10 +809,7 @@ export class ActivitySyncService {
     activityId: string,
     dto: SyncGymDetailsDto,
   ): Promise<SyncDetailsAckResponse> {
-    const activity = await this.syncRepo.findByIdForUser(userId, activityId);
-    if (!activity) {
-      throw new NotFoundException('Activity not found.');
-    }
+    const activity = await this.requireActiveActivity(userId, activityId);
     if (activity.sport_type !== 'gym') {
       throw new BadRequestException('Gym workout details can only be synced to gym activities.');
     }
@@ -808,10 +859,7 @@ export class ActivitySyncService {
     activityId: string,
     dto: SyncSwimDetailsDto,
   ): Promise<SyncDetailsAckResponse> {
-    const activity = await this.syncRepo.findByIdForUser(userId, activityId);
-    if (!activity) {
-      throw new NotFoundException('Activity not found.');
-    }
+    const activity = await this.requireActiveActivity(userId, activityId);
     if (activity.sport_type !== 'swimming') {
       throw new BadRequestException(
         'Swimming session details can only be synced to swimming activities.',
@@ -885,6 +933,51 @@ export class ActivitySyncService {
       gpsSyncedPointCount: counts.gpsPointCount,
       gymExerciseCount: counts.gymExerciseCount,
       swimLapCount: counts.swimLapCount,
+      updatedAtUtc: activity.updated_at.toISOString(),
+    };
+  }
+
+  /**
+   * Returns ownership-scoped sport-specific detail rows for lazy second-device hydration.
+   * Never exposes another user's activity or deleted-content metadata.
+   */
+  async getActivityDetails(
+    userId: string,
+    activityId: string,
+  ): Promise<ActivityDetailsResponse> {
+    const activity = await this.requireActiveActivity(userId, activityId);
+    if (activity.engine_type === 'outdoor_gps') {
+      const gpsPoints = await this.syncRepo.getGpsPointsForActivity(activity.id);
+      return {
+        activityId: activity.id,
+        clientActivityId: activity.client_activity_id,
+        sportType: activity.sport_type,
+        engineType: activity.engine_type,
+        serverVersion: activity.version,
+        gpsPoints,
+        updatedAtUtc: activity.updated_at.toISOString(),
+      };
+    }
+    if (activity.sport_type === 'gym') {
+      const gymExercises = await this.syncRepo.getGymDetailsForActivity(activity.id);
+      return {
+        activityId: activity.id,
+        clientActivityId: activity.client_activity_id,
+        sportType: activity.sport_type,
+        engineType: activity.engine_type,
+        serverVersion: activity.version,
+        gymExercises,
+        updatedAtUtc: activity.updated_at.toISOString(),
+      };
+    }
+    const swimSession = await this.syncRepo.getSwimDetailsForActivity(activity.id);
+    return {
+      activityId: activity.id,
+      clientActivityId: activity.client_activity_id,
+      sportType: activity.sport_type,
+      engineType: activity.engine_type,
+      serverVersion: activity.version,
+      swimSession,
       updatedAtUtc: activity.updated_at.toISOString(),
     };
   }
