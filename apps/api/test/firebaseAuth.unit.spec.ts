@@ -12,7 +12,10 @@ import { GoneException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { ExecutionContext } from '@nestjs/common';
-import { AuthController } from '../src/modules/auth/auth.controller';
+import {
+  AuthController,
+  hasValidGoogleOAuthClientIds,
+} from '../src/modules/auth/auth.controller';
 import { JwtAuthGuard } from '../src/modules/auth/guards/jwt-auth.guard';
 import {
   FirebaseAdminService,
@@ -146,7 +149,12 @@ describe('Firebase Auth backend guard & retired endpoint unit tests', () => {
       revokeRefreshTokens: async () => undefined,
       deleteFirebaseUser: async () => undefined,
     };
-    const controller = new AuthController(verifier, {} as AuthRepository);
+    const makeConfig = (googleClientIds = '') =>
+      ({
+        get: (key: string) => (key === 'GOOGLE_OAUTH_CLIENT_IDS' ? googleClientIds : ''),
+      }) as unknown as ConfigService<import('../src/config/env').ApiEnvConfig, true>;
+
+    const controller = new AuthController(verifier, {} as AuthRepository, makeConfig(''));
     expect(controller.getProviders()).toEqual({
       provider: 'firebase',
       firebaseConfigured: false,
@@ -154,6 +162,45 @@ describe('Firebase Auth backend guard & retired endpoint unit tests', () => {
       googleConfigured: false,
       appleConfigured: false,
     });
+
+    // Valid client ID alone is NOT enough when Firebase Admin is unconfigured.
+    const validClientId = '66569827658-q8kc6esb3d8r9q7nocam35cbvk7ed6rj.apps.googleusercontent.com';
+    const partialController = new AuthController(
+      verifier,
+      {} as AuthRepository,
+      makeConfig(validClientId),
+    );
+    expect(partialController.getProviders().googleConfigured).toBe(false);
+
+    // Invalid/unrelated client ID string MUST report googleConfigured: false even when Firebase is configured.
+    const configuredVerifier: FirebaseTokenVerifier = {
+      ...verifier,
+      isConfigured: () => true,
+    };
+    const invalidClientController = new AuthController(
+      configuredVerifier,
+      {} as AuthRepository,
+      makeConfig('not-a-google-client-id'),
+    );
+    expect(invalidClientController.getProviders().googleConfigured).toBe(false);
+    expect(hasValidGoogleOAuthClientIds('')).toBe(false);
+    expect(hasValidGoogleOAuthClientIds('foo, bar')).toBe(false);
+
+    // Truthful googleConfigured: true when BOTH Firebase Admin AND valid Google OAuth client ID exist (no value leaked).
+    const googleReadyController = new AuthController(
+      configuredVerifier,
+      {} as AuthRepository,
+      makeConfig(validClientId),
+    );
+    const providerPayload = googleReadyController.getProviders();
+    expect(providerPayload).toEqual({
+      provider: 'firebase',
+      firebaseConfigured: true,
+      emailPasswordEnabled: true,
+      googleConfigured: true,
+      appleConfigured: false,
+    });
+    expect(JSON.stringify(providerPayload)).not.toContain(validClientId);
 
     expect(() => controller.retiredRegister()).toThrow(GoneException);
     expect(() => controller.retiredLogin()).toThrow(GoneException);

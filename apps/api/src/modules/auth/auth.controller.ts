@@ -12,12 +12,14 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type {
   AuthProviderStatusResponse,
   AuthUserSummary,
   FirebaseProfileSyncRequest,
   GenericAuthMessageResponse,
 } from '@lft-strava/shared';
+import type { ApiEnvConfig } from '../../config/env';
 import { CurrentUser, type AuthenticatedUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -32,6 +34,23 @@ import { toAuthUserSummary } from './services/firebase-identity.service';
 const RETIRED_AUTH_MESSAGE =
   'Custom password/JWT authentication has been retired. Use Firebase Authentication.';
 
+const GOOGLE_OAUTH_CLIENT_ID_PATTERN = /^\d+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i;
+
+/**
+ * Validates that GOOGLE_OAUTH_CLIENT_IDS contains at least one syntactically valid
+ * Google OAuth client ID (never exposes the raw value in API responses).
+ */
+export function hasValidGoogleOAuthClientIds(raw: string | undefined): boolean {
+  if (!raw || !raw.trim()) {
+    return false;
+  }
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .some((entry) => GOOGLE_OAUTH_CLIENT_ID_PATTERN.test(entry));
+}
+
 /**
  * Firebase Authentication controller (sole active auth system).
  * - Protected routes verify Firebase ID tokens exclusively through Firebase Admin SDK.
@@ -44,6 +63,7 @@ export class AuthController {
   constructor(
     @Inject(FIREBASE_TOKEN_VERIFIER) private readonly tokenVerifier: FirebaseTokenVerifier,
     private readonly authRepository: AuthRepository,
+    private readonly config: ConfigService<ApiEnvConfig, true>,
   ) {}
 
   @Public()
@@ -51,11 +71,14 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   getProviders(): AuthProviderStatusResponse {
     const firebaseConfigured = this.tokenVerifier.isConfigured();
+    const rawGoogleClientIds = this.config.get('GOOGLE_OAUTH_CLIENT_IDS', { infer: true });
+    const googleConfigured =
+      firebaseConfigured && hasValidGoogleOAuthClientIds(rawGoogleClientIds);
     return {
       provider: 'firebase',
       firebaseConfigured,
       emailPasswordEnabled: true,
-      googleConfigured: false,
+      googleConfigured,
       appleConfigured: false,
     };
   }
