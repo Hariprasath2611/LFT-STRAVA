@@ -675,7 +675,12 @@ export class LocalActivityRepository {
 
       const queueRepo = new SyncQueueRepository(tx);
       const hasAttemptedCreate = await queueRepo.hasAttemptedOrSettledCreateJob(userId, activityId);
-      const isSyncedOrAttempted = existing.serverId !== null || hasAttemptedCreate;
+      const onlyRejectedCreate =
+        existing.serverId === null &&
+        hasAttemptedCreate &&
+        (await queueRepo.hasOnlyPermanentlyRejectedCreateJob(userId, activityId));
+      const isSyncedOrAttempted =
+        existing.serverId !== null || (hasAttemptedCreate && !onlyRejectedCreate);
       const nextVersion = existing.version + 1;
       const nowUtc = new Date().toISOString();
 

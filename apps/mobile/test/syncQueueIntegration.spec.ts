@@ -235,6 +235,46 @@ describe('Phase 3B.3 local activity repository & queue integration', () => {
     }
   });
 
+  it('cancels a permanently validation-rejected (400/422) create job locally on delete without enqueueing a stuck delete job', async () => {
+    const db = openNodeSqliteAdapter(':memory:');
+    try {
+      await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS);
+      const repo = new LocalActivityRepository(db);
+      const queueRepo = new SyncQueueRepository(db);
+
+      const completed = await createCompletedActivity(
+        repo,
+        USER_A,
+        '66666666-6666-4666-8666-666666666666',
+        'Invalid Legacy Workout',
+      );
+      const createJob = await queueRepo.getLatestJobForActivity(USER_A, completed.id);
+      expect(createJob?.opType).toBe('create');
+
+      await db.runAsync(
+        `UPDATE sync_queue
+         SET state = 'failed',
+             attempt_count = 1,
+             last_http_status = 400,
+             error_category = 'permanent_validation',
+             last_error_code = 'BAD_REQUEST'
+         WHERE op_uuid = ?`,
+        [createJob!.opUuid],
+      );
+
+      const deleted = await repo.softDeleteActivity(USER_A, completed.id, completed.version);
+      expect(deleted.deletedAtUtc).not.toBeNull();
+      expect(deleted.deletedSource).toBe('local');
+      expect(deleted.syncStatus).toBe('local_only');
+
+      const jobs = await queueRepo.listJobsForUser(USER_A);
+      expect(jobs.find((j) => j.opUuid === createJob!.opUuid)?.state).toBe('cancelled');
+      expect(jobs.filter((j) => j.opType === 'delete')).toHaveLength(0);
+    } finally {
+      await db.closeAsync();
+    }
+  });
+
   it('enforces per-activity dependency ordering without blocking independent activities or leaking across accounts', async () => {
     const db = openNodeSqliteAdapter(':memory:');
     try {

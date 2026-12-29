@@ -266,6 +266,40 @@ export class SyncQueueRepository {
     return row !== null;
   }
 
+  /**
+   * Returns true only when an activity has a `create` job that was definitively rejected by
+   * server-side permanent validation (HTTP 400/422, zero row created on server) and no other
+   * create job that could have succeeded. Safe to cancel locally on delete.
+   */
+  async hasOnlyPermanentlyRejectedCreateJob(
+    userId: string,
+    activityId: string,
+  ): Promise<boolean> {
+    const rows = await this.db.getAllAsync<{
+      state: SyncQueueState;
+      error_category: string | null;
+      last_http_status: number | null;
+    }>(
+      `SELECT state, error_category, last_http_status
+       FROM sync_queue
+       WHERE user_id = ?
+         AND entity_type = 'activity'
+         AND entity_id = ?
+         AND op_type = 'create'
+         AND state <> 'cancelled'`,
+      [userId, activityId],
+    );
+    if (rows.length === 0) {
+      return false;
+    }
+    return rows.every(
+      (r) =>
+        r.state === 'failed' &&
+        r.error_category === 'permanent_validation' &&
+        (r.last_http_status === 400 || r.last_http_status === 422),
+    );
+  }
+
   async hasActiveDeleteJob(userId: string, activityId: string): Promise<boolean> {
     const row = await this.db.getFirstAsync<{ found: number }>(
       `SELECT 1 AS found
