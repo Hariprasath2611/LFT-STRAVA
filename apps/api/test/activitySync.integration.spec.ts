@@ -395,13 +395,22 @@ describe('Live PostgreSQL/PostGIS activity sync integration tests', () => {
     expect(replayOld.deduplicated).toBe(true);
     expect(replayOld.serverVersion).toBe(2);
 
-    // Stale version fails with 409 Conflict
+    // Stale version fails with 409 Conflict and rolls back idempotency reservation cleanly
+    const staleKey = randomUUID();
     await expect(
-      syncService.updateActivity(userA.id, targetId, randomUUID(), undefined, {
+      syncService.updateActivity(userA.id, targetId, staleKey, undefined, {
         expectedVersion: 1,
         title: 'Stale',
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+
+    const leakedRows = await db.query<{ cnt: string }>(
+      `SELECT COUNT(*)::TEXT AS cnt
+       FROM sync_idempotency_keys
+       WHERE user_id = $1 AND idempotency_key = $2`,
+      [userA.id, staleKey],
+    );
+    expect(Number(leakedRows.rows[0]?.cnt ?? -1)).toBe(0);
 
     // Unauthorized PATCH by userB returns 404
     await expect(

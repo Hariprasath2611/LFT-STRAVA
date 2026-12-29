@@ -1,7 +1,7 @@
 # LFT-STRAVA — Milestone 10, Phase 2 Completion Report
 ## Backend Activity Synchronization
 
-> **Status:** Implementation Complete & Unit-Verified (Live PostgreSQL integration tests pending Docker Desktop / PostgreSQL `5433`)  
+> **Status:** Complete & Verified (Unit, Build, Typecheck, Lint, and Live PostgreSQL/PostGIS Integration Tests All Passing)  
 > **Branch:** `main` (not pushed)  
 > **Scope Boundary:** Phase 2 backend only. Zero Phase 3 mobile changes made. Migrations `001`–`006` untouched.
 
@@ -166,3 +166,57 @@ Endpoint: `GET /api/v1/activities`
 ## 13. Remote Push Confirmation
 
 Nothing has been pushed to any remote repository. All commits remain local on `main`.
+
+---
+
+## 14. Final Database Verification (2026-12-29)
+
+### Environment Status
+- **Docker Engine:** `29.10.2` (started via Docker Desktop for the verification session).
+- **PostgreSQL / PostGIS:** `lft-strava-postgres` (`postgis/postgis:17-3.5-alpine`) healthy on `127.0.0.1:5433`.
+- **Redis:** `lft-strava-redis` (`redis:7.4-alpine`) healthy on `127.0.0.1:6379`.
+- **Note on shell session lifetime:** On Windows, launching Docker Desktop in a separate `run_command` terminates it when that command's job object closes; running startup, Compose healthcheck, `test:integration`, and `db:status` in a single session kept the containers live for the full run.
+
+### Integration Test Counts (`pnpm --filter @lft-strava/api test:integration`)
+- **Result:** **PASS (exit 0) — 4/4 suites, 16/16 tests passed (`8.929 s`)**
+  - `test/auth.integration.spec.ts` — PASS
+  - `test/activitySync.integration.spec.ts` — PASS
+  - `test/firebaseAuth.integration.spec.ts` — PASS
+  - `test/database.integration.spec.ts` — PASS
+
+### Migration Verification (`pnpm db:status` & Live Rollback Tests)
+- **All 7 migrations applied, `pending: []`:**
+  - `001_identity_profiles_privacy` (original checksum & `2026-12-26T05:44:59.086Z` untouched)
+  - `002_activities_gps_indoor` (original checksum & `2026-12-26T05:44:59.131Z` untouched)
+  - `003_goals_records_social_challenges` (original checksum & `2026-12-26T05:46:10.471Z` untouched)
+  - `004_auth_sessions_and_tokens` (original checksum & `2026-12-26T07:36:03.779Z` untouched)
+  - `005_activity_sync_details` (original checksum & `2026-12-27T03:03:35.432Z` untouched)
+  - `006_firebase_uid_mapping` (original checksum & `2026-12-27T03:51:45.808Z` untouched)
+  - `007_sync_idempotency_keys` (`62d2729b92e753b4196ee6c34340712681640c253ab74ad33be621ecdc9ef3e5`, applied `2026-12-29T03:35:07.229Z`)
+- Verified live apply → rollback 1 step (leaving `001`–`006` intact and `007_sync_idempotency_keys` pending) → re-apply in both `activitySync.integration.spec.ts` and `database.integration.spec.ts`.
+
+### Concurrency, Idempotency & Query Results (All Verified Live on PostgreSQL 17)
+- **Tied-timestamp cursor pagination:** 3 rows sharing identical `started_at_utc` paginated across `limit=2` pages with zero duplicates/skips; User B passing User A's cursor received zero rows belonging to User A.
+- **Sport filtering & delta sync:** `sportType: 'cycling'` returned only cycling; default `GET` excluded tombstones while `updatedSinceUtc` + `includeDeleted=true` returned the tombstone with non-null `deletedAtUtc`.
+- **Concurrent duplicate `PATCH`:** Both calls returned `serverVersion: 2`; exactly 1 returned `deduplicated: true` (executed once).
+- **Concurrent duplicate `DELETE`:** Both calls returned `serverVersion: 4`; exactly 1 returned `deduplicated: true` (tombstoned once).
+- **Same key, different payload:** Rejected with `409 ConflictException` (`IDEMPOTENCY_CONFLICT`).
+- **Cross-user key isolation:** User B reusing User A's exact idempotency key succeeded independently (`deduplicated: false`).
+- **Canonical replay:** Replaying the original `v2` patch key after the row advanced to `v3` still returned the stored `v2` response with `deduplicated: true`.
+- **Rollback leak check:** Added explicit assertion in `activitySync.integration.spec.ts` confirming `SELECT COUNT(*) FROM sync_idempotency_keys` equals `0` after a rolled-back `409 VERSION_CONFLICT` attempt.
+- **Tombstone protection:** Subsequent `DELETE`/`PATCH` on a tombstoned activity with a new key returned `410 GoneException`.
+
+### Additional Verification (Re-executed After Final Test Assertion)
+- `pnpm test` — **PASS (exit 0): 23/23 suites, 120/120 tests** (`shared`: 11, `api`: 31, `worker`: 3, `mobile`: 75).
+- `pnpm build` — **PASS (exit 0)** (`shared`, `api`, `worker`).
+- `pnpm typecheck` — **PASS (exit 0)** (`shared`, `api`, `worker`, `mobile`).
+- `pnpm lint` — **PASS (exit 0)**.
+
+### Failures & Fixes During Verification
+- First `test:integration` attempt failed with `ECONNREFUSED 127.0.0.1:5433` because Windows terminated the Docker Desktop process started in a prior `run_command`. Resolved by starting Docker Desktop, bringing up Compose, waiting for `healthy`, and running `test:integration` + `db:status` inside a single command session. Zero application-code defects found.
+
+### Final Status
+- **Branch:** `main` (not pushed).
+- **Prior Phase 2 commits:** `d762d3c`, `60f00a4`, `62b1871`, `a68895b`, `e2618f6`.
+- **Verification commit:** Added explicit rollback-leak assertion in `activitySync.integration.spec.ts` and this final database verification section in `PHASE_2_COMPLETION_REPORT.md` (`test(m10): verify migration 007 and Phase 2 sync against live PostgreSQL`).
+- **Phase 3:** Not started.
