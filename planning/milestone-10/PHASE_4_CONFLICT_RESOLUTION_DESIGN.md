@@ -374,9 +374,38 @@ Phase 4 is complete when:
 | **Phase 4.4** | Conflict Resolution UI & UX | `ConflictReviewScreen`, `ActivityDetailScreen` conflict banner + Edit/Delete controls (if approved), `ActivityHistoryScreen` Conflicts filter, updated `HomeScreen`/`NotificationsScreen` copy. |
 | **Phase 4.5** | Multi-Device & Physical-Device Verification | Automated full suite + live Samsung Galaxy A35 tests (after fixing stale `EXPO_PUBLIC_API_BASE_URL` in `apps/mobile/.env`). |
 
-### Decisions Requiring Product-Owner Approval Before Phase 4.2
-1. **3-way auto-merge policy:** Approve automatic merging of strictly disjoint metadata fields (`title`, `notes`, `visibility`) when `base_server_snapshot_json` exists, or require manual review for *all* conflicts?
-2. **Edit & Delete UI scope:** Include Activity Edit/Delete UI controls on `ActivityDetailScreen` inside Phase 4.4, or keep them as a separate UI milestone?
-3. **Tombstone retention window:** Confirm how long soft-deleted activities should be retained on PostgreSQL (e.g., indefinite vs 90 days vs 1 year) and resolved conflicts on SQLite (proposed: 30 days).
-4. **Fresh second-device detail hydration:** Confirm whether lazy detail fetching (`GET` GPS/Gym/Swim details when opening an activity pulled from another device) belongs in Phase 4.3 or a later milestone.
-5. **Local data on `deleteAccount()`:** Confirm whether `AuthContext.deleteAccount()` should purge that deleted user's local SQLite rows immediately after server deletion succeeds.
+### Decisions Approved Before Phase 4.2
+1. **3-way auto-merge policy:** **APPROVED** — Strict disjoint-field auto-merge on metadata fields (`title`, `notes`, `visibility`) only when a valid base snapshot exists. GPS, Gym, and Swimming data never auto-merge.
+2. **Edit & Delete UI scope:** **APPROVED** — Include in Phase 4.4.
+3. **Retention policy:** **APPROVED** — Deleted activity content: 90 days; minimal tombstone metadata: durable while account exists; resolved/dismissed local conflicts: 30 days.
+4. **Fresh second-device detail hydration:** **APPROVED** — Include in Phase 4.3 (not implemented in Phase 4.2).
+5. **Local data on `deleteAccount()`:** **APPROVED** — Purge deleted account's local SQLite records strictly after successful server-side account deletion; never affect another account.
+
+---
+
+## 13. Phase 4.2 Implemented Foundation (As-Built Summary)
+
+> **Status:** Implemented & Verified Locally (No pull-sync runner, auto-merge execution, or conflict UI yet)
+
+### 13.1 Actual Shared Contracts (`packages/shared/src/conflict-contracts.ts`)
+- **Conflict types:** `'version_conflict' | 'activity_deleted' | 'idempotency_conflict' | 'concurrent_update' | 'remote_deletion_with_local_changes'`
+- **Conflict status lifecycle:** `'open' | 'resolving' | 'resolved' | 'dismissed'` (with `ALLOWED_CONFLICT_STATUS_TRANSITIONS` & `transitionConflictStatus()`).
+- **Resolution actions:** `'keep_local' | 'use_server' | 'merge_fields' | 'delete_anyway' | 'remove_local' | 'save_as_new'` (validated against `ALLOWED_CONFLICT_RESOLUTION_ACTIONS`; `merge_fields` disallowed on deletion/idempotency conflicts).
+- **Snapshot validator:** `validateConflictSnapshot()` enforcing `ConflictServerSnapshot` (metadata + lightweight `detailAvailability`, rejecting heavy embedded `points`, `exercises`, `sets`, `laps` arrays and mismatched sport/engine pairs).
+- **Pure 3-way comparator:** `compareThreeWayMetadata()` handling missing `base`, remote/local deletions, explicit `notes: null` vs omitted `notes`, strictly disjoint auto-merge, converged edits, overlapping conflicts, and invalid metadata.
+- **Retention constants:** `CONFLICT_RETENTION_DAYS = 30`, `DELETED_ACTIVITY_CONTENT_RETENTION_DAYS = 90`, `ACTIVITY_DELETED_SOURCES = ['local', 'remote']`.
+- **`ActivityDomainRecord` extensions:** Optional `baseServerSnapshot`, `lastSyncedAtUtc`, and `deletedSource`.
+
+### 13.2 Actual SQLite Migration v7 (`007_conflict_resolution_storage`)
+Refinements finalized during implementation:
+- `local_activities`: additive `base_server_snapshot_json TEXT`, `last_synced_at_utc TEXT`, `deleted_source TEXT CHECK (deleted_source IS NULL OR deleted_source IN ('local', 'remote'))`.
+- `sync_metadata`: composite key `PRIMARY KEY (user_id, meta_key)` with `meta_value` and `updated_at_utc`.
+- `activity_conflicts`: PK `id`, `user_id`, `activity_id REFERENCES local_activities(id) ON DELETE RESTRICT`, `op_uuid`, `conflict_type`, `status`, `base_snapshot_json`, `local_snapshot_json`, `server_snapshot_json`, `conflicting_fields_json`, `proposed_merge_json`, `resolution_action`, `created_at_utc`, `updated_at_utc`, `resolved_at_utc`, `expires_at_utc`.
+- Partial unique index `ux_activity_conflicts_open_activity` on `(user_id, activity_id) WHERE status IN ('open', 'resolving')`, plus lookup/expiry indexes.
+
+### 13.3 Storage Repositories & Account Cleanup
+- `ConflictRepository` (`apps/mobile/src/services/storage/conflictRepository.ts`): user-scoped CRUD, lifecycle & action validation, 30-day expiry cleanup protecting `open`/`resolving`.
+- `LocalActivityRepository` (`apps/mobile/src/services/storage/localActivityRepository.ts`): `recordServerSyncAcknowledgement()`, `markRemoteDeleted()`, `deleted_source = 'local'` on `softDeleteActivity()`, and `purgeUserLocalData()`.
+- `purgeUserLocalData()` (`apps/mobile/src/services/storage/localAccountCleanup.ts`) wired into `AuthContext.deleteAccount()` strictly **after** successful server-side deletion.
+
+See `planning/milestone-10/PHASE_4_2_COMPLETION_REPORT.md` for full verification and commit evidence.
