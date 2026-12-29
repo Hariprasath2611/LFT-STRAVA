@@ -409,3 +409,17 @@ Refinements finalized during implementation:
 - `purgeUserLocalData()` (`apps/mobile/src/services/storage/localAccountCleanup.ts`) wired into `AuthContext.deleteAccount()` strictly **after** successful server-side deletion.
 
 See `planning/milestone-10/PHASE_4_2_COMPLETION_REPORT.md` for full verification and commit evidence.
+
+---
+
+## 14. Phase 4.4 Implemented UI & Activity Management (As-Built Summary)
+
+> **Status:** Implemented & Unit/Contract-Verified Locally (Physical-device testing pending in Phase 4.5)
+
+- **Navigation:** Added `ConflictReview: { activityId: string }` and optional `ActivityHistory: { initialFilter?: 'all' | 'conflicts' }` to `AppStackParamList`, `PROTECTED_ROUTES` (14 routes), and `RootNavigator`.
+- **Conflict Review UI:** `ConflictReviewScreen.tsx` + pure `conflictPresentation.ts` helpers displaying conflict type/status/versions, local vs server comparison (with explicit `notes: null` handling & unavailable server labels), disjoint merge preview, protected sport-specific summaries, all 6 approved actions (`keep_local`, `use_server`, `merge_fields`, `delete_anyway`, `remove_local`, `save_as_new`) + `Dismiss` with `ConfirmDialog`, duplicate-submit guards, and full loading/empty/error/offline/feedback states.
+- **BUG-02 Fix:** `ActivityDetailScreen.tsx` and `ActivityHistoryScreen.tsx` evaluate `openConflicts` / `getOpenConflictForActivity()` independently of `getLatestSyncJob()` so newer pending local edits never hide unresolved conflicts.
+- **Activity Management:** Added `ActivityEditModal.tsx` (`title`, `notes` with explicit `Clear notes` preserving `null`, `visibility`) and `ConfirmDialog`-guarded deletion wired through `ActivityDataContext.updateActivityMetadata()` and `deleteActivity()`.
+- **Truthful Indicators:** Updated `HomeScreen.tsx`, `NotificationsScreen.tsx`, `ActivityHistoryScreen.tsx`, and `ActivityDetailScreen.tsx` to display strictly unresolved conflict counts separately from ordinary pending uploads.
+
+See `planning/milestone-10/PHASE_4_4_COMPLETION_REPORT.md` for full details and test evidence.
