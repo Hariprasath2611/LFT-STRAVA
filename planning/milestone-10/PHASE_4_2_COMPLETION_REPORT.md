@@ -82,4 +82,7 @@ All quality gates ran locally in standard sandbox mode and passed with **exit co
 
 ## 5. Git Commits (Branch `main`, Local Only, Not Pushed)
 1. `601b052` — `feat(shared-sync): add conflict contracts, validators, and 3-way metadata comparator`
-2. *(Commit 2–5 hashes recorded in final chat summary after commit.)*
+2. `a7b54e9` — `feat(mobile-db): add SQLite migration v7 for conflict storage and sync metadata`
+3. `fd8c8cb` — `feat(mobile-db): implement user-scoped ConflictRepository with 30-day retention`
+4. `525da39` — `feat(mobile-db): add base snapshot tracking and post-delete account cleanup`
+5. `c3e0f36` — `test(m10): add conflict storage tests and Phase 4.2 documentation`

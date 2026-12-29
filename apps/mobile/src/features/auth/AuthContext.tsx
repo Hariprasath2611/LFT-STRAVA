@@ -25,8 +25,8 @@ import {
   type FirebaseMobileOAuthAdapter,
 } from '../../services/auth/firebaseOAuthAdapters';
 import { defaultIdentityMappingStore, validateBackendIdentityResponse, type IdentityMappingStore, type IdentityResolutionStatus, type VerifiedIdentityMapping } from '../../services/auth/identityMappingStore';
+import { executeAccountDeletion } from '../../services/auth/accountDeletion';
 import { createNitroGoogleOAuthAdapter } from '../../services/auth/nitroGoogleOAuthAdapter';
-import { logger } from '../../services/logger';
 import { purgeUserLocalData } from '../../services/storage/localAccountCleanup';
 import { openLocalDatabase } from '../../services/storage/sqlite';
 
@@ -435,30 +435,25 @@ export function AuthProvider({
 
   const deleteAccount = useCallback(async (): Promise<void> => {
     setIsBusy(true);
-    const deletedInternalUserId = internalUserId;
     try {
-      // Strictly delete server-side account first; never purge local SQLite rows if this fails.
-      await apiClientRef.current!.deleteAccount();
-      if (deletedInternalUserId) {
-        try {
+      await executeAccountDeletion({
+        internalUserId,
+        deleteServerAccount: () => apiClientRef.current!.deleteAccount(),
+        purgeLocalData: async (deletedInternalUserId) => {
           if (onAccountDeleted) {
             await onAccountDeleted(deletedInternalUserId);
-          } else {
-            const db = await openLocalDatabase();
-            try {
-              await purgeUserLocalData(db, deletedInternalUserId);
-            } finally {
-              await db.closeAsync().catch(() => undefined);
-            }
+            return;
           }
-        } catch (cleanupErr) {
-          logger.warn('Failed to purge local data after server account deletion', {
-            error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
-          });
-        }
-      }
-      await identityStore.clear().catch(() => undefined);
-      await authService.logout().catch(() => undefined);
+          const db = await openLocalDatabase();
+          try {
+            await purgeUserLocalData(db, deletedInternalUserId);
+          } finally {
+            await db.closeAsync().catch(() => undefined);
+          }
+        },
+        clearIdentityMapping: () => identityStore.clear(),
+        logoutAuthSession: () => authService.logout(),
+      });
       setUser(null);
       setInternalUserId(null);
       setIdentityStatus('unauthenticated');

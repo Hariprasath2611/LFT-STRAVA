@@ -10,6 +10,7 @@ jest.mock('expo-sqlite', () => ({}));
 
 import { isFirebaseConfigured } from '../src/config/firebase';
 import { AuthApiClient } from '../src/services/api/authApi';
+import { executeAccountDeletion } from '../src/services/auth/accountDeletion';
 import {
   FirebaseAuthServiceError,
   mapFirebaseAuthError,
@@ -19,6 +20,7 @@ import {
   unconfiguredGoogleFirebaseOAuthAdapter,
 } from '../src/services/auth/firebaseOAuthAdapters';
 import type { FirebaseTokenProvider } from '../src/services/auth/firebaseTokenProvider';
+import { purgeUserLocalData } from '../src/services/storage/localAccountCleanup';
 import { LocalActivityRepository } from '../src/services/storage/localActivityRepository';
 import { ACTIVITY_SQLITE_MIGRATIONS } from '../src/services/storage/migrations/activityMigrations';
 import { runSqliteMigrations } from '../src/services/storage/sqlite';
@@ -166,6 +168,85 @@ describe('Mobile Firebase Auth integration, token refresh & SQLite preservation'
       const rowsA = await repo.listActivities('internal-user-a');
       expect(rowsA).toHaveLength(1);
       expect(rowsA[0]?.title).toBe('Kept Offline Run');
+    } finally {
+      await db.closeAsync();
+    }
+  });
+
+  it('never purges local SQLite rows if server account deletion fails, and purges strictly after success', async () => {
+    const db = openNodeSqliteAdapter(':memory:');
+    await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS);
+    const repo = new LocalActivityRepository(db);
+
+    try {
+      await repo.createActivity({
+        userId: 'internal-user-del',
+        clientActivityId: 'cli-del-1',
+        sportType: 'running',
+        title: 'User Del Run',
+        startedAtUtc: '2026-12-29T05:00:00.000Z',
+      });
+      await repo.createActivity({
+        userId: 'internal-user-keep',
+        clientActivityId: 'cli-keep-2',
+        sportType: 'walking',
+        title: 'Other User Walk',
+        startedAtUtc: '2026-12-29T06:00:00.000Z',
+      });
+
+      const order: string[] = [];
+      const purgeSpy = jest.fn(async (uid: string) => {
+        order.push(`purge:${uid}`);
+        await purgeUserLocalData(db, uid);
+      });
+      const clearSpy = jest.fn(async () => {
+        order.push('clearIdentity');
+      });
+      const logoutSpy = jest.fn(async () => {
+        order.push('logout');
+      });
+
+      // 1. Server failure -> local SQLite data and session MUST stay untouched
+      await expect(
+        executeAccountDeletion({
+          internalUserId: 'internal-user-del',
+          deleteServerAccount: async () => {
+            order.push('serverDelete:fail');
+            throw new Error('Server unavailable');
+          },
+          purgeLocalData: purgeSpy,
+          clearIdentityMapping: clearSpy,
+          logoutAuthSession: logoutSpy,
+        }),
+      ).rejects.toThrow('Server unavailable');
+
+      expect(purgeSpy).not.toHaveBeenCalled();
+      expect(clearSpy).not.toHaveBeenCalled();
+      expect(logoutSpy).not.toHaveBeenCalled();
+      expect(await repo.listActivities('internal-user-del')).toHaveLength(1);
+      expect(await repo.listActivities('internal-user-keep')).toHaveLength(1);
+
+      // 2. Server success -> purge strictly deleted user's SQLite rows AFTER server ack
+      order.length = 0;
+      const result = await executeAccountDeletion({
+        internalUserId: 'internal-user-del',
+        deleteServerAccount: async () => {
+          order.push('serverDelete:ok');
+        },
+        purgeLocalData: purgeSpy,
+        clearIdentityMapping: clearSpy,
+        logoutAuthSession: logoutSpy,
+      });
+
+      expect(result).toEqual({ localCleanupAttempted: true, localCleanupSucceeded: true });
+      expect(order).toEqual([
+        'serverDelete:ok',
+        'purge:internal-user-del',
+        'clearIdentity',
+        'logout',
+      ]);
+      expect(await repo.listActivities('internal-user-del')).toHaveLength(0);
+      expect(await repo.listActivities('internal-user-keep')).toHaveLength(1);
     } finally {
       await db.closeAsync();
     }
