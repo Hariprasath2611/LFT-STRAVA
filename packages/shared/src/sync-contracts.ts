@@ -42,6 +42,73 @@ export const SYNC_LIMITS = {
   REQUEST_TIMEOUT_MS: 15_000,
 } as const;
 
+export const SYNC_PAGINATION_LIMITS = {
+  DEFAULT_PAGE_SIZE: 25,
+  MAX_PAGE_SIZE: 100,
+} as const;
+
+export interface CanonicalActivityResponse {
+  serverId: string;
+  clientActivityId: string;
+  sportType: ActivityType;
+  engineType: TrackingEngineType;
+  title: string;
+  notes: string | null;
+  startedAtUtc: string;
+  endedAtUtc: string;
+  localTimezone: string;
+  elapsedSeconds: number;
+  movingSeconds: number;
+  distanceMeters: number;
+  elevationGainMeters: number | null;
+  visibility: ActivityVisibility;
+  processingStatus: 'uploading' | 'processing' | 'ready' | 'soft_flagged';
+  version: number;
+  deletedAtUtc: string | null;
+  updatedAtUtc: string;
+}
+
+export interface ListActivitiesQuery {
+  limit?: number;
+  cursor?: string;
+  sportType?: ActivityType;
+  updatedSinceUtc?: string;
+  includeDeleted?: boolean;
+}
+
+export interface ListActivitiesResponse {
+  items: CanonicalActivityResponse[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  serverTimeUtc: string;
+}
+
+export interface UpdateActivityRequest {
+  expectedVersion: number;
+  title?: string;
+  notes?: string | null;
+  visibility?: ActivityVisibility;
+}
+
+export interface UpdateActivityResponse {
+  serverId: string;
+  clientActivityId: string;
+  title: string;
+  notes: string | null;
+  visibility: ActivityVisibility;
+  serverVersion: number;
+  deduplicated: boolean;
+  updatedAtUtc: string;
+}
+
+export interface DeleteActivityResponse {
+  serverId: string;
+  clientActivityId: string;
+  serverVersion: number;
+  deletedAtUtc: string;
+  deduplicated: boolean;
+}
+
 export interface SyncActivityEnvelopeRequest {
   clientActivityId: string;
   sportType: ActivityType;

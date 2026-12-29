@@ -11,6 +11,7 @@ export interface ApiErrorBody {
   code: string;
   message: string;
   details?: ApiErrorDetail[];
+  data?: Record<string, unknown>;
   requestId: string;
   timestamp: string;
 }
