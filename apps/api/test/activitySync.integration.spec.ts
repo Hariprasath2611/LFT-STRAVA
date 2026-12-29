@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  GoneException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -6,10 +11,12 @@ import path from 'node:path';
 import { ALL_ACTIVITIES, getTrackingEngineForActivity } from '@lft-strava/shared';
 import type { ApiEnvConfig } from '../src/config/env';
 import { DatabaseService } from '../src/database/database.service';
-import { runMigrationsUp } from '../src/database/migrator';
+import { getMigrationStatus, runMigrationsDown, runMigrationsUp } from '../src/database/migrator';
+import { ActivitiesRepository } from '../src/database/repositories/activities.repository';
 import { UsersRepository } from '../src/database/repositories/users.repository';
 import { AppLoggerService } from '../src/logger/app-logger.service';
 import { ActivitySyncRepository } from '../src/modules/activities/repositories/activity-sync.repository';
+import { SyncIdempotencyRepository } from '../src/modules/activities/repositories/sync-idempotency.repository';
 import { ActivitySyncService } from '../src/modules/activities/services/activity-sync.service';
 
 function loadDatabaseUrl(): string {
@@ -34,6 +41,8 @@ describe('Live PostgreSQL/PostGIS activity sync integration tests', () => {
 
   let db: DatabaseService;
   let usersRepo: UsersRepository;
+  let activitiesRepo: ActivitiesRepository;
+  let idempotencyRepo: SyncIdempotencyRepository;
   let syncRepo: ActivitySyncRepository;
   let syncService: ActivitySyncService;
 
@@ -78,8 +87,16 @@ describe('Live PostgreSQL/PostGIS activity sync integration tests', () => {
     await runMigrationsUp(db.getPool(), migrationsDir);
 
     usersRepo = new UsersRepository(db);
+    activitiesRepo = new ActivitiesRepository(db);
+    idempotencyRepo = new SyncIdempotencyRepository(db);
     syncRepo = new ActivitySyncRepository(db);
-    syncService = new ActivitySyncService(db, syncRepo, new AppLoggerService());
+    syncService = new ActivitySyncService(
+      db,
+      syncRepo,
+      new AppLoggerService(),
+      activitiesRepo,
+      idempotencyRepo,
+    );
   });
 
   afterAll(async () => {
@@ -250,5 +267,192 @@ describe('Live PostgreSQL/PostGIS activity sync integration tests', () => {
     expect(gymStatus.gymExerciseCount).toBe(1);
     const swimStatus = await syncService.getActivitySyncStatus(userA.id, swimId);
     expect(swimStatus.swimLapCount).toBe(2);
+  });
+
+  it('supports GET cursor pagination (with tied timestamps), delta sync, PATCH/DELETE concurrency, tombstones, and migration 007 rollback', async () => {
+    const userA = await usersRepo.createUser({ email: `m10-a-${randomUUID()}@lft.test` });
+    const userB = await usersRepo.createUser({ email: `m10-b-${randomUUID()}@lft.test` });
+    createdUserIds.push(userA.id, userB.id);
+
+    const beforeCreateUtc = new Date(Date.now() - 5000).toISOString();
+    const tiedStart = '2026-12-28T05:00:00.000Z';
+    const createdIds: string[] = [];
+
+    for (let i = 0; i < 3; i += 1) {
+      const sport = i === 2 ? 'cycling' : 'running';
+      const created = await syncService.upsertActivityEnvelope(userA.id, {
+        clientActivityId: randomUUID(),
+        sportType: sport,
+        engineType: 'outdoor_gps',
+        title: `Tied Run ${i}`,
+        notes: `Initial note ${i}`,
+        startedAtUtc: tiedStart,
+        endedAtUtc: '2026-12-28T05:30:00.000Z',
+        durationSeconds: 1800,
+        distanceMeters: 5000 + i * 100,
+        clientVersion: 1,
+      });
+      createdIds.push(created.response.serverId);
+    }
+
+    // Create an activity for userB to verify strict isolation
+    const userBActivity = await syncService.upsertActivityEnvelope(userB.id, {
+      clientActivityId: randomUUID(),
+      sportType: 'running',
+      engineType: 'outdoor_gps',
+      title: 'User B Run',
+      startedAtUtc: tiedStart,
+      endedAtUtc: '2026-12-28T05:30:00.000Z',
+      durationSeconds: 1800,
+      distanceMeters: 4000,
+      clientVersion: 1,
+    });
+
+    // Cursor pagination across identical timestamps yields all 3 rows with zero duplicates
+    const p1 = await syncService.listActivities(userA.id, { limit: 2 });
+    expect(p1.items).toHaveLength(2);
+    expect(p1.hasMore).toBe(true);
+    expect(p1.nextCursor).not.toBeNull();
+
+    const p2 = await syncService.listActivities(userA.id, { limit: 2, cursor: p1.nextCursor! });
+    expect(p2.items).toHaveLength(1);
+    expect(p2.hasMore).toBe(false);
+    expect(p2.nextCursor).toBeNull();
+
+    const seen = new Set([...p1.items, ...p2.items].map((item) => item.serverId));
+    expect(seen.size).toBe(3);
+    expect(seen.has(userBActivity.response.serverId)).toBe(false);
+
+    // Passing userA's cursor to userB still never leaks userA's activities
+    const userBList = await syncService.listActivities(userB.id, {
+      limit: 10,
+      cursor: p1.nextCursor!,
+    });
+    for (const item of userBList.items) {
+      expect(seen.has(item.serverId)).toBe(false);
+    }
+
+    // Sport filtering
+    const cyclingOnly = await syncService.listActivities(userA.id, { sportType: 'cycling' });
+    expect(cyclingOnly.items).toHaveLength(1);
+    expect(cyclingOnly.items[0]!.sportType).toBe('cycling');
+
+    // Concurrent duplicate PATCH executes mutation exactly once
+    const targetId = createdIds[0]!;
+    const sharedPatchKey = randomUUID();
+    const [patchA, patchB] = await Promise.all([
+      syncService.updateActivity(userA.id, targetId, sharedPatchKey, '"1"', {
+        expectedVersion: 1,
+        title: 'Updated Once',
+        notes: 'Cleared next',
+        visibility: 'only_me',
+      }),
+      syncService.updateActivity(userA.id, targetId, sharedPatchKey, '"1"', {
+        expectedVersion: 1,
+        title: 'Updated Once',
+        notes: 'Cleared next',
+        visibility: 'only_me',
+      }),
+    ]);
+    expect(patchA.serverVersion).toBe(2);
+    expect(patchB.serverVersion).toBe(2);
+    expect([patchA.deduplicated, patchB.deduplicated].filter(Boolean)).toHaveLength(1);
+
+    // Same key with different payload throws 409
+    await expect(
+      syncService.updateActivity(userA.id, targetId, sharedPatchKey, undefined, {
+        expectedVersion: 1,
+        title: 'Tampered Payload',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    // Different user reusing the exact same idempotency key succeeds independently
+    const userBPatch = await syncService.updateActivity(
+      userB.id,
+      userBActivity.response.serverId,
+      sharedPatchKey,
+      undefined,
+      { expectedVersion: 1, title: 'User B Independent Update' },
+    );
+    expect(userBPatch.deduplicated).toBe(false);
+    expect(userBPatch.serverVersion).toBe(2);
+
+    // Explicit notes clearing (null) increments version to 3
+    const cleared = await syncService.updateActivity(userA.id, targetId, randomUUID(), undefined, {
+      expectedVersion: 2,
+      notes: null,
+    });
+    expect(cleared.notes).toBeNull();
+    expect(cleared.serverVersion).toBe(3);
+
+    // Replay of original patch key STILL returns stored v2 response even though row is now v3
+    const replayOld = await syncService.updateActivity(userA.id, targetId, sharedPatchKey, undefined, {
+      expectedVersion: 1,
+      title: 'Updated Once',
+      notes: 'Cleared next',
+      visibility: 'only_me',
+    });
+    expect(replayOld.deduplicated).toBe(true);
+    expect(replayOld.serverVersion).toBe(2);
+
+    // Stale version fails with 409 Conflict
+    await expect(
+      syncService.updateActivity(userA.id, targetId, randomUUID(), undefined, {
+        expectedVersion: 1,
+        title: 'Stale',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    // Unauthorized PATCH by userB returns 404
+    await expect(
+      syncService.updateActivity(userB.id, targetId, randomUUID(), undefined, {
+        expectedVersion: 3,
+        title: 'Intruder',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    // Concurrent duplicate DELETE executes tombstone exactly once
+    const deleteKey = randomUUID();
+    const [delA, delB] = await Promise.all([
+      syncService.deleteActivity(userA.id, targetId, deleteKey, '"3"'),
+      syncService.deleteActivity(userA.id, targetId, deleteKey, '"3"'),
+    ]);
+    expect(delA.serverVersion).toBe(4);
+    expect(delB.serverVersion).toBe(4);
+    expect([delA.deduplicated, delB.deduplicated].filter(Boolean)).toHaveLength(1);
+
+    // Deleting/updating tombstoned activity with a NEW key returns 410 Gone
+    await expect(
+      syncService.deleteActivity(userA.id, targetId, randomUUID(), '"3"'),
+    ).rejects.toBeInstanceOf(GoneException);
+    await expect(
+      syncService.updateActivity(userA.id, targetId, randomUUID(), undefined, {
+        expectedVersion: 4,
+        title: 'Resurrect',
+      }),
+    ).rejects.toBeInstanceOf(GoneException);
+
+    // Default listing hides tombstone; delta sync with includeDeleted=true returns it
+    const activeList = await syncService.listActivities(userA.id, { limit: 10 });
+    expect(activeList.items.some((i) => i.serverId === targetId)).toBe(false);
+
+    const deltaList = await syncService.listActivities(userA.id, {
+      updatedSinceUtc: beforeCreateUtc,
+      includeDeleted: true,
+      limit: 10,
+    });
+    const tombstoneItem = deltaList.items.find((i) => i.serverId === targetId);
+    expect(tombstoneItem).toBeDefined();
+    expect(tombstoneItem!.deletedAtUtc).not.toBeNull();
+
+    // Verify rollback & re-apply of migration 007 leaves migrations 001-006 untouched
+    const rolledBack = await runMigrationsDown(db.getPool(), 1, migrationsDir);
+    expect(rolledBack).toEqual(['007_sync_idempotency_keys']);
+    const afterDown = await getMigrationStatus(db.getPool(), migrationsDir);
+    expect(afterDown.applied.map((m) => m.version)).toEqual(['001', '002', '003', '004', '005', '006']);
+    expect(afterDown.pending).toEqual(['007_sync_idempotency_keys']);
+
+    const reApplied = await runMigrationsUp(db.getPool(), migrationsDir);
+    expect(reApplied).toEqual(['007_sync_idempotency_keys']);
   });
 });
