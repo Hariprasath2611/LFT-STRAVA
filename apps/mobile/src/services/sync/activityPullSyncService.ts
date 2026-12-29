@@ -490,6 +490,16 @@ export class ActivityPullSyncService {
       params.activityId,
     );
     if (existing) {
+      const sameServerState =
+        existing.conflictType === params.conflictType &&
+        existing.serverSnapshot?.version === params.serverSnapshot?.version &&
+        existing.serverSnapshot?.deletedAtUtc === params.serverSnapshot?.deletedAtUtc &&
+        existing.localSnapshot.title === params.localSnapshot.title &&
+        existing.localSnapshot.notes === params.localSnapshot.notes &&
+        existing.localSnapshot.visibility === params.localSnapshot.visibility;
+      if (sameServerState) {
+        return;
+      }
       await conflictRepo.markDismissed(params.userId, existing.id, {
         dismissedAtUtc: params.nowUtc,
       });

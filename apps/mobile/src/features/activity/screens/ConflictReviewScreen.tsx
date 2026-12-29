@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { ActivityConflictRecord } from '@lft-strava/shared';
+import {
+  InvalidConflictTransitionError,
+  type ActivityConflictRecord,
+} from '@lft-strava/shared';
 import {
   Badge,
   Button,
@@ -65,7 +68,7 @@ export function ConflictReviewScreen({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{
-    tone: 'success' | 'error';
+    tone: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConflictActionOption | null>(null);
@@ -139,6 +142,17 @@ export function ConflictReviewScreen({
           onResolvedNavigate?.();
         }
       } catch (err) {
+        if (err instanceof InvalidConflictTransitionError) {
+          const latestConflict = await getOpenConflictForActivity(activityId);
+          setConflict(latestConflict);
+          setActionFeedback({
+            tone: 'info',
+            message: latestConflict
+              ? 'This conflict was refreshed by a recent sync. Please review the latest version and choose an action.'
+              : 'This conflict is no longer open.',
+          });
+          return;
+        }
         const msg =
           err instanceof Error
             ? err.message
@@ -149,7 +163,7 @@ export function ConflictReviewScreen({
         setActionBusy(false);
       }
     },
-    [actionBusy, conflict, onResolvedNavigate, resolveConflict],
+    [actionBusy, activityId, conflict, getOpenConflictForActivity, onResolvedNavigate, resolveConflict],
   );
 
   const executeDismiss = useCallback(async () => {
@@ -202,7 +216,11 @@ export function ConflictReviewScreen({
           <Card
             style={[
               styles.feedbackCard,
-              actionFeedback.tone === 'success' ? styles.feedbackSuccess : styles.feedbackError,
+              actionFeedback.tone === 'success'
+                ? styles.feedbackSuccess
+                : actionFeedback.tone === 'error'
+                  ? styles.feedbackError
+                  : undefined,
             ]}
           >
             <Text style={styles.feedbackText}>{actionFeedback.message}</Text>

@@ -618,6 +618,16 @@ export class ActivitySyncService {
 
     const existing = await conflictRepo.getOpenConflictForActivity(activeUserId, activity.id);
     if (existing) {
+      const sameState =
+        existing.conflictType === conflictType &&
+        existing.serverSnapshot?.version === serverSnapshot?.version &&
+        existing.serverSnapshot?.deletedAtUtc === serverSnapshot?.deletedAtUtc &&
+        existing.localSnapshot.title === localSnapshot.title &&
+        existing.localSnapshot.notes === localSnapshot.notes &&
+        existing.localSnapshot.visibility === localSnapshot.visibility;
+      if (sameState) {
+        return 'conflict_opened';
+      }
       await conflictRepo.markDismissed(activeUserId, existing.id, { dismissedAtUtc: nowUtc });
     }
     await conflictRepo.createConflict({
