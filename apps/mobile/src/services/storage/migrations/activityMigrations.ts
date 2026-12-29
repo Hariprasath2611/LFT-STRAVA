@@ -325,4 +325,63 @@ export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         ON sync_queue (entity_type, entity_id);
     `,
   },
+  {
+    version: 6,
+    name: '006_sync_queue_phase3b',
+    // Additive rebuild of sync_queue required because SQLite cannot alter CHECK constraints in place.
+    // Preserves all existing v5 rows, op_uuids, payloads, cursors, and activity records.
+    upSql: `
+      CREATE TABLE sync_queue_v6 (
+        op_uuid                 TEXT PRIMARY KEY NOT NULL,
+        user_id                 TEXT NOT NULL,
+        entity_type             TEXT NOT NULL CHECK (entity_type IN ('activity')),
+        entity_id               TEXT NOT NULL,
+        client_activity_id      TEXT NOT NULL,
+        op_type                 TEXT NOT NULL CHECK (op_type IN ('create', 'update', 'delete')),
+        payload_json            TEXT NOT NULL DEFAULT '{}',
+        state                   TEXT NOT NULL DEFAULT 'pending'
+                                CHECK (state IN ('pending', 'uploading', 'retry_wait', 'synced', 'failed', 'conflict', 'cancelled')),
+        sync_phase              TEXT NOT NULL DEFAULT 'envelope'
+                                CHECK (sync_phase IN ('envelope', 'details', 'done')),
+        gps_cursor_seq          INTEGER NOT NULL DEFAULT 0 CHECK (gps_cursor_seq >= 0),
+        expected_server_version INTEGER CHECK (expected_server_version IS NULL OR expected_server_version >= 1),
+        server_snapshot_json    TEXT,
+        attempt_count           INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+        max_attempts            INTEGER NOT NULL DEFAULT 8 CHECK (max_attempts >= 1),
+        next_retry_at_utc       TEXT,
+        last_http_status        INTEGER,
+        error_category          TEXT,
+        last_error_code         TEXT,
+        last_error_message      TEXT,
+        completed_at_utc        TEXT,
+        created_at_utc          TEXT NOT NULL,
+        updated_at_utc          TEXT NOT NULL
+      );
+
+      INSERT INTO sync_queue_v6 (
+        op_uuid, user_id, entity_type, entity_id, client_activity_id, op_type,
+        payload_json, state, sync_phase, gps_cursor_seq, attempt_count, max_attempts,
+        next_retry_at_utc, last_http_status, error_category, last_error_code,
+        last_error_message, completed_at_utc, created_at_utc, updated_at_utc
+      )
+      SELECT
+        op_uuid, user_id, entity_type, entity_id, client_activity_id, op_type,
+        payload_json, state, sync_phase, gps_cursor_seq, attempt_count, max_attempts,
+        next_retry_at_utc, last_http_status, error_category, last_error_code,
+        last_error_message, completed_at_utc, created_at_utc, updated_at_utc
+      FROM sync_queue;
+
+      DROP TABLE sync_queue;
+      ALTER TABLE sync_queue_v6 RENAME TO sync_queue;
+
+      CREATE INDEX IF NOT EXISTS ix_sync_queue_user_eligible
+        ON sync_queue (user_id, state, next_retry_at_utc, created_at_utc);
+
+      CREATE INDEX IF NOT EXISTS ix_sync_queue_entity
+        ON sync_queue (entity_type, entity_id);
+
+      CREATE INDEX IF NOT EXISTS ix_sync_queue_user_entity_created
+        ON sync_queue (user_id, entity_id, created_at_utc);
+    `,
+  },
 ];

@@ -1,9 +1,12 @@
 import type {
+  ActivityDeletedErrorData,
   ApiErrorResponse,
   AuthProviderStatusResponse,
   AuthUserSummary,
+  CanonicalActivityResponse,
   FirebaseProfileSyncRequest,
   GenericAuthMessageResponse,
+  VersionConflictErrorData,
 } from '@lft-strava/shared';
 import type { FirebaseTokenProvider } from '../auth/firebaseTokenProvider';
 
@@ -14,10 +17,64 @@ export class ApiClientError extends Error {
     message: string,
     public readonly details?: readonly { field?: string; issue: string }[],
     public readonly retryAfterSeconds?: number | null,
+    public readonly data?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ApiClientError';
   }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Safely validates and extracts `409 VERSION_CONFLICT` metadata from an ApiClientError.
+ */
+export function extractVersionConflictData(
+  error: unknown,
+): VersionConflictErrorData | null {
+  if (!(error instanceof ApiClientError) || !isPlainObject(error.data)) {
+    return null;
+  }
+  const currentVersion = error.data.currentVersion;
+  if (typeof currentVersion !== 'number' || !Number.isInteger(currentVersion) || currentVersion < 1) {
+    return null;
+  }
+  const rawActivity = error.data.serverActivity;
+  const serverActivity =
+    isPlainObject(rawActivity) &&
+    typeof rawActivity.serverId === 'string' &&
+    typeof rawActivity.version === 'number'
+      ? (rawActivity as unknown as CanonicalActivityResponse)
+      : undefined;
+
+  return {
+    currentVersion,
+    ...(serverActivity ? { serverActivity } : {}),
+  };
+}
+
+/**
+ * Safely validates and extracts `410 ACTIVITY_DELETED` tombstone metadata from an ApiClientError.
+ */
+export function extractActivityDeletedData(
+  error: unknown,
+): ActivityDeletedErrorData | null {
+  if (!(error instanceof ApiClientError) || !isPlainObject(error.data)) {
+    return null;
+  }
+  const deletedAtUtc = error.data.deletedAtUtc;
+  if (typeof deletedAtUtc !== 'string' || Number.isNaN(Date.parse(deletedAtUtc))) {
+    return null;
+  }
+  const serverVersion = error.data.serverVersion;
+  return {
+    deletedAtUtc,
+    ...(typeof serverVersion === 'number' && Number.isInteger(serverVersion) && serverVersion >= 1
+      ? { serverVersion }
+      : {}),
+  };
 }
 
 export interface AuthApiClientOptions {
@@ -192,12 +249,14 @@ export class AuthApiClient {
     try {
       const body = (await response.json()) as Partial<ApiErrorResponse>;
       if (body.error?.message) {
+        const safeData = isPlainObject(body.error.data) ? body.error.data : undefined;
         return new ApiClientError(
           response.status,
           body.error.code ?? 'API_ERROR',
           body.error.message,
           body.error.details,
           retryAfterSeconds,
+          safeData,
         );
       }
     } catch {

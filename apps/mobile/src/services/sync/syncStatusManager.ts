@@ -7,7 +7,8 @@ export type EffectiveSyncDisplayState =
   | 'retry_wait'
   | 'synced'
   | 'failed'
-  | 'conflict';
+  | 'conflict'
+  | 'cancelled';
 
 export interface SyncDisplayInfo {
   state: EffectiveSyncDisplayState;
@@ -77,6 +78,14 @@ export function resolveSyncDisplayInfo(params: {
         explanation:
           params.errorMessage ??
           'This workout conflicts with an existing server record.',
+      };
+    case 'cancelled':
+      return {
+        state: 'cancelled',
+        label: 'Cancelled',
+        tone: 'neutral',
+        canRetry: false,
+        explanation: 'Superseded by a newer local action.',
       };
     case 'pending':
       return {

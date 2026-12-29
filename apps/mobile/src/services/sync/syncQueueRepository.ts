@@ -3,6 +3,8 @@ import type {
   SyncPhase,
   SyncQueueState,
   SyncQueueSummary,
+  SyncServerSnapshot,
+  SyncUpdateQueuePayload,
 } from '@lft-strava/shared';
 import type { SqliteExecutor } from '../storage/sqlite';
 
@@ -17,6 +19,8 @@ export interface SyncOutboxJob {
   state: SyncQueueState;
   syncPhase: SyncPhase;
   gpsCursorSeq: number;
+  expectedServerVersion: number | null;
+  serverSnapshot: SyncServerSnapshot | null;
   attemptCount: number;
   maxAttempts: number;
   nextRetryAtUtc: string | null;
@@ -40,6 +44,8 @@ interface SyncOutboxRow {
   state: SyncQueueState;
   sync_phase: SyncPhase;
   gps_cursor_seq: number;
+  expected_server_version: number | null;
+  server_snapshot_json: string | null;
   attempt_count: number;
   max_attempts: number;
   next_retry_at_utc: string | null;
@@ -59,6 +65,17 @@ function mapRow(row: SyncOutboxRow): SyncOutboxJob {
   } catch {
     payload = {};
   }
+  let serverSnapshot: SyncServerSnapshot | null = null;
+  if (row.server_snapshot_json) {
+    try {
+      const parsed = JSON.parse(row.server_snapshot_json) as unknown;
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        serverSnapshot = parsed as SyncServerSnapshot;
+      }
+    } catch {
+      serverSnapshot = null;
+    }
+  }
   return {
     opUuid: row.op_uuid,
     userId: row.user_id,
@@ -70,6 +87,8 @@ function mapRow(row: SyncOutboxRow): SyncOutboxJob {
     state: row.state,
     syncPhase: row.sync_phase,
     gpsCursorSeq: row.gps_cursor_seq,
+    expectedServerVersion: row.expected_server_version ?? null,
+    serverSnapshot,
     attemptCount: row.attempt_count,
     maxAttempts: row.max_attempts,
     nextRetryAtUtc: row.next_retry_at_utc,
@@ -85,7 +104,7 @@ function mapRow(row: SyncOutboxRow): SyncOutboxJob {
 
 /**
  * Ownership-scoped repository operating strictly on the existing `sync_queue` table
- * (extended by SQLite migration v5). Zero second queue tables.
+ * (extended by SQLite migrations v5 and v6). Zero second queue tables.
  */
 export class SyncQueueRepository {
   constructor(private readonly db: SqliteExecutor) {}
@@ -147,7 +166,7 @@ export class SyncQueueRepository {
     const rows = await this.db.getAllAsync<{ state: string; cnt: number }>(
       `SELECT state, COUNT(*) AS cnt
        FROM sync_queue
-       WHERE user_id = ? AND state <> 'synced'
+       WHERE user_id = ? AND state NOT IN ('synced', 'cancelled')
        GROUP BY state`,
       [userId],
     );
@@ -338,7 +357,8 @@ export class SyncQueueRepository {
         !existing ||
         existing.state === 'synced' ||
         existing.state === 'uploading' ||
-        existing.state === 'conflict'
+        existing.state === 'conflict' ||
+        existing.state === 'cancelled'
       ) {
         return false;
       }
@@ -360,6 +380,135 @@ export class SyncQueueRepository {
         [nowUtc, userId, existing.entityId],
       );
       return true;
+    });
+  }
+
+  async setExpectedServerVersion(
+    userId: string,
+    opUuid: string,
+    expectedServerVersion: number,
+    nowUtc = new Date().toISOString(),
+  ): Promise<boolean> {
+    if (!Number.isInteger(expectedServerVersion) || expectedServerVersion < 1) {
+      throw new Error('expectedServerVersion must be a positive integer.');
+    }
+    // Immutability invariant: never change expected_server_version after a job has been attempted.
+    const res = await this.db.runAsync(
+      `UPDATE sync_queue
+       SET expected_server_version = ?,
+           updated_at_utc = ?
+       WHERE user_id = ?
+         AND op_uuid = ?
+         AND state = 'pending'
+         AND attempt_count = 0`,
+      [expectedServerVersion, nowUtc, userId, opUuid],
+    );
+    return res.changes > 0;
+  }
+
+  async saveServerSnapshot(
+    userId: string,
+    opUuid: string,
+    snapshot: SyncServerSnapshot,
+    nowUtc = new Date().toISOString(),
+  ): Promise<boolean> {
+    const res = await this.db.runAsync(
+      `UPDATE sync_queue
+       SET server_snapshot_json = ?,
+           updated_at_utc = ?
+       WHERE user_id = ? AND op_uuid = ?`,
+      [JSON.stringify(snapshot), nowUtc, userId, opUuid],
+    );
+    return res.changes > 0;
+  }
+
+  async markCancelled(
+    userId: string,
+    opUuid: string,
+    nowUtc = new Date().toISOString(),
+  ): Promise<boolean> {
+    const res = await this.db.runAsync(
+      `UPDATE sync_queue
+       SET state = 'cancelled',
+           next_retry_at_utc = NULL,
+           updated_at_utc = ?
+       WHERE user_id = ?
+         AND op_uuid = ?
+         AND state IN ('pending', 'retry_wait', 'failed', 'conflict')`,
+      [nowUtc, userId, opUuid],
+    );
+    return res.changes > 0;
+  }
+
+  /**
+   * Safely merges a new local edit into an existing `update` queue job ONLY when
+   * `attempt_count === 0 && state === 'pending'`.
+   *
+   * Preserves the existing `op_uuid`, explicit `notes: null` (clear vs omit),
+   * and `visibility`. Refuses mutation once the operation has ever been attempted.
+   */
+  async coalescePendingUpdateJob(
+    userId: string,
+    opUuid: string,
+    patch: SyncUpdateQueuePayload,
+    nowUtc = new Date().toISOString(),
+  ): Promise<{ coalesced: boolean; job: SyncOutboxJob | null }> {
+    return this.db.withTransactionAsync(async () => {
+      const existing = await this.getJobByOpUuid(userId, opUuid);
+      if (
+        !existing ||
+        existing.opType !== 'update' ||
+        existing.state !== 'pending' ||
+        existing.attemptCount !== 0
+      ) {
+        return { coalesced: false, job: existing };
+      }
+
+      const nextPayload: Record<string, unknown> = { ...existing.payload };
+      if (Object.prototype.hasOwnProperty.call(patch, 'title') && patch.title !== undefined) {
+        nextPayload.title = patch.title;
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'notes') && patch.notes !== undefined) {
+        // Explicit `null` is preserved so the server clears notes.
+        nextPayload.notes = patch.notes;
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(patch, 'visibility') &&
+        patch.visibility !== undefined
+      ) {
+        nextPayload.visibility = patch.visibility;
+      }
+
+      const nextExpectedVersion =
+        patch.expectedServerVersion !== undefined && patch.expectedServerVersion !== null
+          ? patch.expectedServerVersion
+          : existing.expectedServerVersion;
+
+      if (
+        nextExpectedVersion !== null &&
+        (!Number.isInteger(nextExpectedVersion) || nextExpectedVersion < 1)
+      ) {
+        throw new Error('expectedServerVersion must be a positive integer.');
+      }
+
+      const res = await this.db.runAsync(
+        `UPDATE sync_queue
+         SET payload_json = ?,
+             expected_server_version = ?,
+             updated_at_utc = ?
+         WHERE user_id = ?
+           AND op_uuid = ?
+           AND op_type = 'update'
+           AND state = 'pending'
+           AND attempt_count = 0`,
+        [JSON.stringify(nextPayload), nextExpectedVersion, nowUtc, userId, opUuid],
+      );
+
+      if (res.changes === 0) {
+        return { coalesced: false, job: await this.getJobByOpUuid(userId, opUuid) };
+      }
+
+      return { coalesced: true, job: await this.getJobByOpUuid(userId, opUuid) };
     });
   }
 
