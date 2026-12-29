@@ -211,11 +211,13 @@ export function ActivityHistoryScreen({
               ? 'Syncing...'
               : isOffline
                 ? `Offline · ${ordinaryPendingCount} pending`
-                : ordinaryPendingCount > 0
-                  ? `${ordinaryPendingCount} pending sync`
-                  : unresolvedConflictCount > 0
-                    ? formatConflictCountLabel(unresolvedConflictCount)
-                    : 'All synced'
+                : syncSummary.failed > 0 && ordinaryPendingCount === syncSummary.failed
+                  ? `${syncSummary.failed} failed sync`
+                  : ordinaryPendingCount > 0
+                    ? `${ordinaryPendingCount} pending sync`
+                    : unresolvedConflictCount > 0
+                      ? formatConflictCountLabel(unresolvedConflictCount)
+                      : 'All synced'
           }
           tone={
             isSyncing

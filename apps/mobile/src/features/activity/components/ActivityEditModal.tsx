@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ACTIVITY_VISIBILITIES,
   type ActivityVisibility,
@@ -38,6 +39,7 @@ export function ActivityEditModal({
   onCancel,
   onSave,
 }: ActivityEditModalProps): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(initialTitle);
   const [notes, setNotes] = useState(initialNotes ?? '');
   const [notesClearedExplicitly, setNotesClearedExplicitly] = useState(initialNotes === null);
@@ -89,10 +91,13 @@ export function ActivityEditModal({
   return (
     <Modal animationType="slide" onRequestClose={onCancel} transparent visible={visible}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         style={styles.backdrop}
       >
-        <View accessibilityViewIsModal style={styles.sheet}>
+        <View
+          accessibilityViewIsModal
+          style={[styles.sheet, { paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.md) }]}
+        >
           <View style={styles.header}>
             <Text style={styles.title}>Edit workout</Text>
             <Pressable
