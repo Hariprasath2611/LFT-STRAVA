@@ -24,14 +24,11 @@ import {
   unconfiguredAppleFirebaseOAuthAdapter,
   type FirebaseMobileOAuthAdapter,
 } from '../../services/auth/firebaseOAuthAdapters';
-import {
-  defaultIdentityMappingStore,
-  validateBackendIdentityResponse,
-  type IdentityMappingStore,
-  type IdentityResolutionStatus,
-  type VerifiedIdentityMapping,
-} from '../../services/auth/identityMappingStore';
+import { defaultIdentityMappingStore, validateBackendIdentityResponse, type IdentityMappingStore, type IdentityResolutionStatus, type VerifiedIdentityMapping } from '../../services/auth/identityMappingStore';
 import { createNitroGoogleOAuthAdapter } from '../../services/auth/nitroGoogleOAuthAdapter';
+import { logger } from '../../services/logger';
+import { purgeUserLocalData } from '../../services/storage/localAccountCleanup';
+import { openLocalDatabase } from '../../services/storage/sqlite';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'authenticated';
 
@@ -111,6 +108,7 @@ export interface AuthProviderProps {
   googleAdapter?: FirebaseMobileOAuthAdapter;
   appleAdapter?: FirebaseMobileOAuthAdapter;
   identityStore?: IdentityMappingStore;
+  onAccountDeleted?: (internalUserId: string) => Promise<void>;
 }
 
 /**
@@ -127,6 +125,7 @@ export function AuthProvider({
   googleAdapter,
   appleAdapter = unconfiguredAppleFirebaseOAuthAdapter,
   identityStore = defaultIdentityMappingStore,
+  onAccountDeleted,
 }: AuthProviderProps): React.JSX.Element {
   const defaultGoogleAdapterRef = useRef<
     (FirebaseMobileOAuthAdapter & { signOutNative?: () => Promise<void> }) | null
@@ -436,8 +435,28 @@ export function AuthProvider({
 
   const deleteAccount = useCallback(async (): Promise<void> => {
     setIsBusy(true);
+    const deletedInternalUserId = internalUserId;
     try {
+      // Strictly delete server-side account first; never purge local SQLite rows if this fails.
       await apiClientRef.current!.deleteAccount();
+      if (deletedInternalUserId) {
+        try {
+          if (onAccountDeleted) {
+            await onAccountDeleted(deletedInternalUserId);
+          } else {
+            const db = await openLocalDatabase();
+            try {
+              await purgeUserLocalData(db, deletedInternalUserId);
+            } finally {
+              await db.closeAsync().catch(() => undefined);
+            }
+          }
+        } catch (cleanupErr) {
+          logger.warn('Failed to purge local data after server account deletion', {
+            error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+          });
+        }
+      }
       await identityStore.clear().catch(() => undefined);
       await authService.logout().catch(() => undefined);
       setUser(null);
@@ -453,7 +472,7 @@ export function AuthProvider({
     } finally {
       setIsBusy(false);
     }
-  }, [authService, identityStore]);
+  }, [authService, identityStore, internalUserId, onAccountDeleted]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

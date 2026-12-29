@@ -5,6 +5,7 @@ import {
   type ActivityVisibility,
   type TrackingEngineType,
 } from './domain';
+import type { ActivityDeletedSource, ConflictServerSnapshot } from './conflict-contracts';
 import type { DistanceUnit } from './units';
 
 /**
@@ -185,6 +186,9 @@ export interface ActivityDomainRecord {
   version: number;
   serverId: string | null;
   serverVersion: number | null;
+  baseServerSnapshot?: ConflictServerSnapshot | null;
+  lastSyncedAtUtc?: string | null;
+  deletedSource?: ActivityDeletedSource | null;
   deletedAtUtc: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;

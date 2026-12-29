@@ -3,7 +3,9 @@ import {
   deriveLocalDateKey,
   getTrackingEngineForActivity,
   transitionActivityStatus,
+  validateConflictSnapshot,
   validateSportMatchesEngine,
+  type ActivityDeletedSource,
   type ActivityDomainRecord,
   type ActivityHistoryFilter,
   type ActivityLifecycleStatus,
@@ -12,6 +14,7 @@ import {
   type ActivityType,
   type ActivityVisibility,
   type CompleteLocalActivityInput,
+  type ConflictServerSnapshot,
   type CreateLocalActivityInput,
   type DistanceUnit,
   type LocalActiveSessionRecord,
@@ -25,6 +28,7 @@ import {
 } from '@lft-strava/shared';
 import { generateSecureUuid } from '../random';
 import { SyncQueueRepository } from '../sync/syncQueueRepository';
+import { purgeUserLocalData, type AccountLocalCleanupResult } from './localAccountCleanup';
 import type { SqliteBindValue, SqliteExecutor } from './sqlite';
 
 export class DuplicateClientActivityError extends Error {
@@ -86,6 +90,9 @@ interface LocalActivityRow {
   version: number;
   server_id: string | null;
   server_version: number | null;
+  base_server_snapshot_json?: string | null;
+  last_synced_at_utc?: string | null;
+  deleted_source?: ActivityDeletedSource | null;
   deleted_at_utc: string | null;
   created_at_utc: string;
   updated_at_utc: string;
@@ -136,6 +143,17 @@ function parseJsonObject<T extends object>(raw: string): T {
   }
 }
 
+function parseBaseSnapshot(raw: string | null | undefined): ConflictServerSnapshot | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as ConflictServerSnapshot;
+  } catch {
+    return null;
+  }
+}
+
 function mapActivityRow(row: LocalActivityRow): ActivityDomainRecord {
   return {
     id: row.id,
@@ -159,6 +177,9 @@ function mapActivityRow(row: LocalActivityRow): ActivityDomainRecord {
     version: row.version,
     serverId: row.server_id,
     serverVersion: row.server_version,
+    baseServerSnapshot: parseBaseSnapshot(row.base_server_snapshot_json),
+    lastSyncedAtUtc: row.last_synced_at_utc ?? null,
+    deletedSource: row.deleted_source ?? null,
     deletedAtUtc: row.deleted_at_utc,
     createdAtUtc: row.created_at_utc,
     updatedAtUtc: row.updated_at_utc,
@@ -661,6 +682,7 @@ export class LocalActivityRepository {
       await tx.runAsync(
         `UPDATE local_activities
          SET deleted_at_utc = ?,
+             deleted_source = 'local',
              sync_status = ?,
              version = ?,
              updated_at_utc = ?
@@ -753,6 +775,104 @@ export class LocalActivityRepository {
     );
 
     return (await this.getActivityById(userId, activityId, { includeDeleted: true }))!;
+  }
+
+  /**
+   * Records a verified server snapshot and successful sync timestamp without overwriting
+   * local editable columns (`title`, `notes`, `visibility`) that may still have pending edits.
+   */
+  async recordServerSyncAcknowledgement(
+    userId: string,
+    activityId: string,
+    ack: {
+      snapshot: ConflictServerSnapshot;
+      syncedAtUtc?: string;
+    },
+  ): Promise<ActivityDomainRecord> {
+    const validated = validateConflictSnapshot(ack.snapshot, { requireServerIdentity: true });
+    const existing = await this.getActivityById(userId, activityId, { includeDeleted: true });
+    if (!existing) {
+      throw new ActivityNotFoundError(activityId);
+    }
+
+    const syncedAtUtc = ack.syncedAtUtc ?? new Date().toISOString();
+    await this.db.runAsync(
+      `UPDATE local_activities
+       SET server_id = ?,
+           server_version = ?,
+           base_server_snapshot_json = ?,
+           last_synced_at_utc = ?,
+           updated_at_utc = ?
+       WHERE id = ? AND user_id = ?`,
+      [
+        validated.serverId,
+        validated.version,
+        JSON.stringify(validated),
+        syncedAtUtc,
+        syncedAtUtc,
+        activityId,
+        userId,
+      ],
+    );
+
+    return (await this.getActivityById(userId, activityId, { includeDeleted: true }))!;
+  }
+
+  /**
+   * Marks a local activity as deleted due to a confirmed remote tombstone.
+   * Does not erase child GPS/Gym/Swim records or conflict history.
+   */
+  async markRemoteDeleted(
+    userId: string,
+    activityId: string,
+    tombstone: {
+      deletedAtUtc: string;
+      serverVersion?: number | null;
+      baseSnapshot?: ConflictServerSnapshot | null;
+      syncedAtUtc?: string;
+    },
+  ): Promise<ActivityDomainRecord> {
+    if (Number.isNaN(Date.parse(tombstone.deletedAtUtc))) {
+      throw new Error(`Invalid remote deletedAtUtc timestamp: "${tombstone.deletedAtUtc}".`);
+    }
+    const existing = await this.getActivityById(userId, activityId, { includeDeleted: true });
+    if (!existing) {
+      throw new ActivityNotFoundError(activityId);
+    }
+    const validatedBase = tombstone.baseSnapshot
+      ? validateConflictSnapshot(tombstone.baseSnapshot, { requireServerIdentity: true })
+      : null;
+    const syncedAtUtc = tombstone.syncedAtUtc ?? new Date().toISOString();
+
+    await this.db.runAsync(
+      `UPDATE local_activities
+       SET deleted_at_utc = ?,
+           deleted_source = 'remote',
+           server_version = COALESCE(?, server_version),
+           base_server_snapshot_json = COALESCE(?, base_server_snapshot_json),
+           last_synced_at_utc = ?,
+           sync_status = 'synced',
+           updated_at_utc = ?
+       WHERE id = ? AND user_id = ?`,
+      [
+        new Date(Date.parse(tombstone.deletedAtUtc)).toISOString(),
+        tombstone.serverVersion ?? null,
+        validatedBase ? JSON.stringify(validatedBase) : null,
+        syncedAtUtc,
+        syncedAtUtc,
+        activityId,
+        userId,
+      ],
+    );
+
+    return (await this.getActivityById(userId, activityId, { includeDeleted: true }))!;
+  }
+
+  /**
+   * Delegates transactional, ownership-scoped cleanup for confirmed account deletion.
+   */
+  purgeUserLocalData(userId: string): Promise<AccountLocalCleanupResult> {
+    return purgeUserLocalData(this.db, userId);
   }
 
   async saveActiveSession(session: LocalActiveSessionRecord): Promise<void> {
