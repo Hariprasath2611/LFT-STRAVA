@@ -15,13 +15,16 @@ import {
   type CreateLocalActivityInput,
   type DistanceUnit,
   type LocalActiveSessionRecord,
+  type SyncDeleteQueuePayload,
   type SyncOperationType,
   type SyncQueueRecord,
   type SyncQueueSummary,
+  type SyncUpdateQueuePayload,
   type TrackingEngineType,
   type UpdateLocalActivityInput,
 } from '@lft-strava/shared';
 import { generateSecureUuid } from '../random';
+import { SyncQueueRepository } from '../sync/syncQueueRepository';
 import type { SqliteBindValue, SqliteExecutor } from './sqlite';
 
 export class DuplicateClientActivityError extends Error {
@@ -350,7 +353,7 @@ export class LocalActivityRepository {
     activityId: string,
     patch: UpdateLocalActivityInput,
   ): Promise<ActivityDomainRecord> {
-    return this.db.withTransactionAsync(async () => {
+    return this.db.withTransactionAsync(async (tx) => {
       const existing = await this.getActivityById(userId, activityId);
       if (!existing) {
         throw new ActivityNotFoundError(activityId);
@@ -373,7 +376,7 @@ export class LocalActivityRepository {
           : existing.syncStatus;
       const nowUtc = new Date().toISOString();
 
-      await this.db.runAsync(
+      await tx.runAsync(
         `UPDATE local_activities
          SET title = ?,
              notes = ?,
@@ -407,15 +410,76 @@ export class LocalActivityRepository {
         ],
       );
 
-      if (existing.serverId !== null || existing.syncStatus === 'synced') {
-        await this.enqueueSyncOp({
+      // Build explicit partial sync payload preserving title, notes (incl. explicit null), and visibility.
+      const syncPatch: SyncUpdateQueuePayload = {};
+      if (patch.title !== undefined) {
+        syncPatch.title = nextTitle;
+      }
+      if (patch.notes !== undefined) {
+        syncPatch.notes = patch.notes;
+      }
+      if (patch.visibility !== undefined) {
+        syncPatch.visibility = patch.visibility;
+      }
+      const hasServerMutableField =
+        Object.prototype.hasOwnProperty.call(syncPatch, 'title') ||
+        Object.prototype.hasOwnProperty.call(syncPatch, 'notes') ||
+        Object.prototype.hasOwnProperty.call(syncPatch, 'visibility');
+
+      if (hasServerMutableField) {
+        const queueRepo = new SyncQueueRepository(tx);
+        const hasAttemptedCreate = await queueRepo.hasAttemptedOrSettledCreateJob(
           userId,
-          entityId: activityId,
-          clientActivityId: existing.clientActivityId,
-          opType: 'update',
-          payload: { version: nextVersion, title: nextTitle },
-          nowUtc,
-        });
+          activityId,
+        );
+        const needsUpdateJob =
+          existing.serverId !== null || existing.syncStatus === 'synced' || hasAttemptedCreate;
+
+        if (needsUpdateJob) {
+          syncPatch.expectedServerVersion = existing.serverVersion ?? null;
+          const latestUpdate = await queueRepo.getLatestUpdateJobForActivity(userId, activityId);
+          if (
+            latestUpdate &&
+            latestUpdate.state === 'pending' &&
+            latestUpdate.attemptCount === 0
+          ) {
+            // Safe coalescing: preserves existing op_uuid and merges notes: null / visibility.
+            const merged = await queueRepo.coalescePendingUpdateJob(
+              userId,
+              latestUpdate.opUuid,
+              syncPatch,
+              nowUtc,
+            );
+            if (!merged.coalesced) {
+              await this.enqueueSyncOp(
+                {
+                  userId,
+                  entityId: activityId,
+                  clientActivityId: existing.clientActivityId,
+                  opType: 'update',
+                  payload: syncPatch as Record<string, unknown>,
+                  expectedServerVersion: existing.serverVersion ?? null,
+                  nowUtc,
+                },
+                tx,
+              );
+            }
+          } else {
+            // Prior update was attempted or none exists: insert new operation with fresh UUID v4.
+            await this.enqueueSyncOp(
+              {
+                userId,
+                entityId: activityId,
+                clientActivityId: existing.clientActivityId,
+                opType: 'update',
+                payload: syncPatch as Record<string, unknown>,
+                expectedServerVersion: existing.serverVersion ?? null,
+                nowUtc,
+              },
+              tx,
+            );
+          }
+        }
       }
 
       return (await this.getActivityById(userId, activityId))!;
@@ -579,7 +643,7 @@ export class LocalActivityRepository {
     activityId: string,
     expectedVersion: number,
   ): Promise<ActivityDomainRecord> {
-    return this.db.withTransactionAsync(async () => {
+    return this.db.withTransactionAsync(async (tx) => {
       const existing = await this.getActivityById(userId, activityId);
       if (!existing) {
         throw new ActivityNotFoundError(activityId);
@@ -588,27 +652,59 @@ export class LocalActivityRepository {
         throw new ActivityVersionConflictError(activityId, expectedVersion, existing.version);
       }
 
+      const queueRepo = new SyncQueueRepository(tx);
+      const hasAttemptedCreate = await queueRepo.hasAttemptedOrSettledCreateJob(userId, activityId);
+      const isSyncedOrAttempted = existing.serverId !== null || hasAttemptedCreate;
       const nextVersion = existing.version + 1;
       const nowUtc = new Date().toISOString();
-      await this.db.runAsync(
+
+      await tx.runAsync(
         `UPDATE local_activities
          SET deleted_at_utc = ?,
-             sync_status = CASE WHEN server_id IS NOT NULL THEN 'pending' ELSE sync_status END,
+             sync_status = ?,
              version = ?,
              updated_at_utc = ?
          WHERE id = ? AND user_id = ? AND version = ?`,
-        [nowUtc, nextVersion, nowUtc, activityId, userId, expectedVersion],
+        [nowUtc, isSyncedOrAttempted ? 'pending' : 'local_only', nextVersion, nowUtc, activityId, userId, expectedVersion],
       );
 
-      if (existing.serverId !== null) {
-        await this.enqueueSyncOp({
+      if (!isSyncedOrAttempted) {
+        // Scenario A: Never uploaded to server. Cancel pending create/update/dependent jobs; no DELETE request.
+        await queueRepo.cancelJobsForActivity(
           userId,
-          entityId: activityId,
-          clientActivityId: existing.clientActivityId,
-          opType: 'delete',
-          payload: { serverId: existing.serverId, version: nextVersion },
+          activityId,
+          { opTypes: ['create', 'update', 'delete'], unattemptedOnly: false },
           nowUtc,
-        });
+        );
+      } else {
+        // Scenario B: Exists on server (or create already attempted).
+        // Cancel superseded unattempted pending updates before queueing a single delete job.
+        await queueRepo.cancelJobsForActivity(
+          userId,
+          activityId,
+          { opTypes: ['update'], unattemptedOnly: true },
+          nowUtc,
+        );
+
+        const alreadyQueuedDelete = await queueRepo.hasActiveDeleteJob(userId, activityId);
+        if (!alreadyQueuedDelete) {
+          const deletePayload: SyncDeleteQueuePayload = {
+            serverId: existing.serverId,
+            expectedServerVersion: existing.serverVersion ?? null,
+          };
+          await this.enqueueSyncOp(
+            {
+              userId,
+              entityId: activityId,
+              clientActivityId: existing.clientActivityId,
+              opType: 'delete',
+              payload: deletePayload as Record<string, unknown>,
+              expectedServerVersion: existing.serverVersion ?? null,
+              nowUtc,
+            },
+            tx,
+          );
+        }
       }
 
       return (await this.getActivityById(userId, activityId, { includeDeleted: true }))!;
@@ -728,7 +824,7 @@ export class LocalActivityRepository {
     const rows = await this.db.getAllAsync<{ state: string; cnt: number }>(
       `SELECT state, COUNT(*) AS cnt
        FROM sync_queue
-       WHERE user_id = ? AND state <> 'synced'
+       WHERE user_id = ? AND state NOT IN ('synced', 'cancelled')
        GROUP BY state`,
       [userId],
     );
@@ -809,19 +905,23 @@ export class LocalActivityRepository {
     };
   }
 
-  private async enqueueSyncOp(params: {
-    userId: string;
-    entityId: string;
-    clientActivityId: string;
-    opType: SyncOperationType;
-    payload: Record<string, unknown>;
-    nowUtc: string;
-  }): Promise<void> {
-    await this.db.runAsync(
+  private async enqueueSyncOp(
+    params: {
+      userId: string;
+      entityId: string;
+      clientActivityId: string;
+      opType: SyncOperationType;
+      payload: Record<string, unknown>;
+      expectedServerVersion?: number | null;
+      nowUtc: string;
+    },
+    executor: SqliteExecutor = this.db,
+  ): Promise<void> {
+    await executor.runAsync(
       `INSERT INTO sync_queue (
          op_uuid, user_id, entity_type, entity_id, client_activity_id, op_type,
-         payload_json, state, attempt_count, created_at_utc, updated_at_utc
-       ) VALUES (?, ?, 'activity', ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+         payload_json, state, expected_server_version, attempt_count, created_at_utc, updated_at_utc
+       ) VALUES (?, ?, 'activity', ?, ?, ?, ?, 'pending', ?, 0, ?, ?)`,
       [
         generateSecureUuid(),
         params.userId,
@@ -829,6 +929,7 @@ export class LocalActivityRepository {
         params.clientActivityId,
         params.opType,
         JSON.stringify(params.payload),
+        params.expectedServerVersion ?? null,
         params.nowUtc,
         params.nowUtc,
       ],

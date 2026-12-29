@@ -109,21 +109,77 @@ function mapRow(row: SyncOutboxRow): SyncOutboxJob {
 export class SyncQueueRepository {
   constructor(private readonly db: SqliteExecutor) {}
 
+  /**
+   * Lists eligible `create` jobs (kept scoped to `create` until Phase 3B.4 adds PATCH/DELETE execution).
+   * Enforces per-activity ordering without global head-of-line blocking.
+   */
   async listEligibleJobs(
     userId: string,
     nowUtc = new Date().toISOString(),
     limit = 25,
   ): Promise<SyncOutboxJob[]> {
     const rows = await this.db.getAllAsync<SyncOutboxRow>(
-      `SELECT *
-       FROM sync_queue
-       WHERE user_id = ?
-         AND op_type = 'create'
+      `SELECT sq.*
+       FROM sync_queue sq
+       WHERE sq.user_id = ?
+         AND sq.op_type = 'create'
          AND (
-           state = 'pending'
-           OR (state = 'retry_wait' AND (next_retry_at_utc IS NULL OR next_retry_at_utc <= ?))
+           sq.state = 'pending'
+           OR (sq.state = 'retry_wait' AND (sq.next_retry_at_utc IS NULL OR sq.next_retry_at_utc <= ?))
          )
-       ORDER BY created_at_utc ASC
+         AND NOT EXISTS (
+           SELECT 1
+           FROM sync_queue prior
+           WHERE prior.user_id = sq.user_id
+             AND prior.entity_id = sq.entity_id
+             AND prior.op_uuid <> sq.op_uuid
+             AND prior.state NOT IN ('synced', 'cancelled')
+             AND (
+               (prior.op_type = 'create' AND sq.op_type <> 'create')
+               OR prior.rowid < sq.rowid
+             )
+         )
+       ORDER BY CASE WHEN sq.op_type = 'create' THEN 0 ELSE 1 END ASC, sq.rowid ASC
+       LIMIT ?`,
+      [userId, nowUtc, limit],
+    );
+    return rows.map(mapRow);
+  }
+
+  /**
+   * Lists eligible `create`, `update`, and `delete` jobs in strict per-activity dependency order.
+   * - Any earlier unsettled job (`pending`, `uploading`, `retry_wait`, `failed`, `conflict`)
+   *   for the same `(user_id, entity_id)` blocks later dependent operations on that activity.
+   * - `synced` and `cancelled` jobs never block.
+   * - Different activities remain independently eligible (no global serialization).
+   * Ready for Phase 3B.4 coordinator integration.
+   */
+  async listEligibleOrderedJobs(
+    userId: string,
+    nowUtc = new Date().toISOString(),
+    limit = 25,
+  ): Promise<SyncOutboxJob[]> {
+    const rows = await this.db.getAllAsync<SyncOutboxRow>(
+      `SELECT sq.*
+       FROM sync_queue sq
+       WHERE sq.user_id = ?
+         AND (
+           sq.state = 'pending'
+           OR (sq.state = 'retry_wait' AND (sq.next_retry_at_utc IS NULL OR sq.next_retry_at_utc <= ?))
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM sync_queue prior
+           WHERE prior.user_id = sq.user_id
+             AND prior.entity_id = sq.entity_id
+             AND prior.op_uuid <> sq.op_uuid
+             AND prior.state NOT IN ('synced', 'cancelled')
+             AND (
+               (prior.op_type = 'create' AND sq.op_type <> 'create')
+               OR prior.rowid < sq.rowid
+             )
+         )
+       ORDER BY CASE WHEN sq.op_type = 'create' THEN 0 ELSE 1 END ASC, sq.rowid ASC
        LIMIT ?`,
       [userId, nowUtc, limit],
     );
@@ -143,11 +199,115 @@ export class SyncQueueRepository {
       `SELECT *
        FROM sync_queue
        WHERE user_id = ? AND entity_type = 'activity' AND entity_id = ?
-       ORDER BY created_at_utc DESC
+       ORDER BY created_at_utc DESC, rowid DESC
        LIMIT 1`,
       [userId, activityId],
     );
     return row ? mapRow(row) : null;
+  }
+
+  async getLatestUpdateJobForActivity(
+    userId: string,
+    activityId: string,
+  ): Promise<SyncOutboxJob | null> {
+    const row = await this.db.getFirstAsync<SyncOutboxRow>(
+      `SELECT *
+       FROM sync_queue
+       WHERE user_id = ?
+         AND entity_type = 'activity'
+         AND entity_id = ?
+         AND op_type = 'update'
+       ORDER BY created_at_utc DESC, rowid DESC
+       LIMIT 1`,
+      [userId, activityId],
+    );
+    return row ? mapRow(row) : null;
+  }
+
+  async hasPriorUnsettledJob(
+    userId: string,
+    opUuid: string,
+  ): Promise<boolean> {
+    const row = await this.db.getFirstAsync<{ blocked: number }>(
+      `SELECT 1 AS blocked
+       FROM sync_queue target
+       WHERE target.user_id = ?
+         AND target.op_uuid = ?
+         AND EXISTS (
+           SELECT 1
+           FROM sync_queue prior
+           WHERE prior.user_id = target.user_id
+             AND prior.entity_id = target.entity_id
+             AND prior.op_uuid <> target.op_uuid
+             AND prior.state NOT IN ('synced', 'cancelled')
+             AND (
+               (prior.op_type = 'create' AND target.op_type <> 'create')
+               OR prior.rowid < target.rowid
+             )
+         )
+       LIMIT 1`,
+      [userId, opUuid],
+    );
+    return row !== null;
+  }
+
+  async hasAttemptedOrSettledCreateJob(userId: string, activityId: string): Promise<boolean> {
+    const row = await this.db.getFirstAsync<{ found: number }>(
+      `SELECT 1 AS found
+       FROM sync_queue
+       WHERE user_id = ?
+         AND entity_type = 'activity'
+         AND entity_id = ?
+         AND op_type = 'create'
+         AND (attempt_count > 0 OR state IN ('uploading', 'retry_wait', 'synced', 'failed', 'conflict'))
+       LIMIT 1`,
+      [userId, activityId],
+    );
+    return row !== null;
+  }
+
+  async hasActiveDeleteJob(userId: string, activityId: string): Promise<boolean> {
+    const row = await this.db.getFirstAsync<{ found: number }>(
+      `SELECT 1 AS found
+       FROM sync_queue
+       WHERE user_id = ?
+         AND entity_type = 'activity'
+         AND entity_id = ?
+         AND op_type = 'delete'
+         AND state <> 'cancelled'
+       LIMIT 1`,
+      [userId, activityId],
+    );
+    return row !== null;
+  }
+
+  async cancelJobsForActivity(
+    userId: string,
+    activityId: string,
+    options: { opTypes?: readonly ('create' | 'update' | 'delete')[]; unattemptedOnly?: boolean } = {},
+    nowUtc = new Date().toISOString(),
+  ): Promise<number> {
+    const opTypes = options.opTypes ?? ['create', 'update', 'delete'];
+    if (opTypes.length === 0) {
+      return 0;
+    }
+    const placeholders = opTypes.map(() => '?').join(', ');
+    const stateClause = options.unattemptedOnly
+      ? `state = 'pending' AND attempt_count = 0`
+      : `state IN ('pending', 'retry_wait', 'failed', 'conflict')`;
+    const res = await this.db.runAsync(
+      `UPDATE sync_queue
+       SET state = 'cancelled',
+           next_retry_at_utc = NULL,
+           updated_at_utc = ?
+       WHERE user_id = ?
+         AND entity_type = 'activity'
+         AND entity_id = ?
+         AND op_type IN (${placeholders})
+         AND ${stateClause}`,
+      [nowUtc, userId, activityId, ...opTypes],
+    );
+    return res.changes;
   }
 
   async listJobsForUser(userId: string, limit = 100): Promise<SyncOutboxJob[]> {
@@ -188,12 +348,16 @@ export class SyncQueueRepository {
 
   /**
    * Atomically claims an eligible job into `uploading` and marks the parent activity uploading.
-   * Prevents duplicate simultaneous uploads of the same activity.
+   * Refuses to claim out-of-order jobs while an earlier job for the same activity is unsettled.
    */
   async claimJob(userId: string, opUuid: string, nowUtc = new Date().toISOString()): Promise<SyncOutboxJob | null> {
     return this.db.withTransactionAsync(async () => {
       const existing = await this.getJobByOpUuid(userId, opUuid);
       if (!existing || (existing.state !== 'pending' && existing.state !== 'retry_wait')) {
+        return null;
+      }
+
+      if (await this.hasPriorUnsettledJob(userId, opUuid)) {
         return null;
       }
 
