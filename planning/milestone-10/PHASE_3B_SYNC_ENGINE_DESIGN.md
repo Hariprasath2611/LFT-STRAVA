@@ -281,7 +281,48 @@ Append **only** migration `v6` (never edit shipped `v1`–`v5`):
   - `pnpm test` — **PASS (exit 0): 25/25 suites, 129/129 tests** (`shared`: 11, `api`: 31, `worker`: 3, `mobile`: 84).
 
 ### 14.7 Remaining Work for Phase 3B.3
-1. Update `LocalActivityRepository.updateActivity()` to queue full `{ title, notes, visibility, expectedServerVersion }` and coalesce safely via `coalescePendingUpdateJob()`.
-2. Update `LocalActivityRepository.softDeleteActivity()` to cancel pending `create`/`update` jobs on `local_only` delete (and un-attempted `update` jobs on synced delete) and store `expectedServerVersion`.
-3. Update `SyncQueueRepository.listEligibleJobs()` and `claimJob()` for dependency-ordered `create`/`update`/`delete` selection.
-4. Implement `ActivitySyncApi` (`Idempotency-Key`, `PATCH`, `DELETE`, `GET`), `syncErrorClassifier` (`410`), and `ActivitySyncService` `update`/`delete` execution in Phase 3B.4.
+*(Completed in Section 15 below.)*
+
+---
+
+## 15. Phase 3B.3 Implementation Summary (Queue & Repository Updates)
+
+> **Status:** Complete & Verified (no PATCH/DELETE network calls or `Idempotency-Key` headers added yet)
+
+### 15.1 Repository Integration (`apps/mobile/src/services/storage/localActivityRepository.ts`)
+- **`updateActivity()`:** Executes inside a scoped `withTransactionAsync(async (tx) => ...)` transaction using `new SyncQueueRepository(tx)` (SQLite savepoint-safe, zero mutex deadlock).
+  - Builds an explicit partial `SyncUpdateQueuePayload` preserving `title`, `notes` (explicit `null` distinguished from omitted `notes`), `visibility`, and `expectedServerVersion = existing.serverVersion`.
+  - When an activity is still an unsynced `local_only` draft (`server_id === null`, not `synced`, no attempted/settled `create`), skips queueing a separate `update` job so the pending `create` reads the latest row.
+  - Otherwise coalesces into the latest `update` job **only when `state === 'pending' && attempt_count === 0`** (preserving its `op_uuid`). If the prior update was already attempted (or none exists), enqueues a new `update` job with a fresh UUID v4 `op_uuid`.
+- **`softDeleteActivity()`:** Runs transactionally on scoped `tx`:
+  - **Scenario A — Unsynced local-only (`server_id === null` & no attempted/settled `create`):** Cancels all non-uploading/non-synced jobs (`create`, `update`, `delete`) for `(userId, activityId)` preserving audit rows, sets `sync_status = 'local_only'`, and enqueues **zero** `delete` jobs.
+  - **Scenario B — Previously synchronized (`server_id !== null` or `create` already attempted):** Cancels superseded un-attempted `pending` `update` jobs, checks `hasActiveDeleteJob()` to avoid duplicate deletes, and enqueues one `delete` job storing canonical `expected_server_version = existing.serverVersion` (never local `version`).
+- **`getSyncQueueSummary()`:** Excludes `'cancelled'` alongside `'synced'` so totals match `SyncQueueRepository.getSummary()`.
+- **`enqueueSyncOp()`:** Accepts optional `expectedServerVersion` and scoped `executor` (`tx`).
+
+### 15.2 Per-Activity Dependency Ordering (`apps/mobile/src/services/sync/syncQueueRepository.ts`)
+- Added `getLatestUpdateJobForActivity()`, `hasPriorUnsettledJob()`, `hasAttemptedOrSettledCreateJob()`, `hasActiveDeleteJob()`, `cancelJobsForActivity()`, and `listEligibleOrderedJobs()` (ready for Phase 3B.4 coordinator switchover).
+- Kept `listEligibleJobs()` scoped to `op_type = 'create'` until Phase 3B.4 enables network `PATCH`/`DELETE`, while adding the same dependency guard.
+- **Clock-skew-safe ordering rule:** An earlier unsettled row (`state NOT IN ('synced', 'cancelled')`) for the same `(user_id, entity_id)` blocks later operations when `(prior.op_type = 'create' AND target.op_type <> 'create') OR prior.rowid < target.rowid`.
+  - `synced` and `cancelled` rows never block.
+  - Different activities remain independently eligible (no global serialization).
+- **`claimJob()`** enforces `hasPriorUnsettledJob()` atomically before moving a job to `'uploading'`.
+
+### 15.3 Transaction & Account Isolation Safety
+- Using the scoped `tx` executor (`SAVEPOINT` under `wrapWithSerializedTransactions`) ensures local activity writes and queue updates commit or roll back together without deadlocking the FIFO mutex.
+- Every query filters by verified internal PostgreSQL UUID (`user_id`); no raw Firebase UIDs or auth tokens stored in `sync_queue`.
+
+### 15.4 Test Evidence
+- Added `apps/mobile/test/syncQueueIntegration.spec.ts` (5 test suites covering update queueing & coalescing with `op_uuid`/`notes: null`/`visibility`/immutability after attempt, local-only delete cancelling `create` + dependent `update`, synced delete using `serverVersion` + cancelling un-attempted updates + duplicate guard, clock-skew-safe per-activity ordering & cross-account isolation, and transactional rollback).
+- Validation:
+  - `pnpm test` — **PASS (exit 0): 26/26 suites, 134/134 tests** (`shared`: 11, `api`: 31, `worker`: 3, `mobile`: 89).
+  - `pnpm typecheck` — **PASS (exit 0)** (`shared`, `api`, `worker`, `mobile`).
+  - `pnpm lint` — **PASS (exit 0)**.
+  - `pnpm build` — **PASS (exit 0)** (`shared`, `api`, `worker`).
+
+### 15.5 Remaining Work for Phase 3B.4
+1. Add `Idempotency-Key: <opUuid>` header, `updateActivity()` (`PATCH`), `deleteActivity()` (`DELETE`), and `listActivities()` (`GET`) to `ActivitySyncApi`.
+2. Update `syncErrorClassifier.ts` to classify `410 ACTIVITY_DELETED` (`tombstone_confirmed` for `delete`, `activity_deleted` conflict for `update`/`create`) and `409 VERSION_CONFLICT` (`version_conflict`).
+3. Switch `SyncCoordinator` to `listEligibleOrderedJobs()`.
+4. Extend `ActivitySyncService.processJob()` to dispatch `update` and `delete` (including `includeDeleted: true` lookup, `server_snapshot_json` persistence, and chaining updated `server_version` into pending un-attempted dependent jobs).
+5. Share `syncNowPromiseRef` in `ActivityDataContext.retrySyncForActivity()`.
