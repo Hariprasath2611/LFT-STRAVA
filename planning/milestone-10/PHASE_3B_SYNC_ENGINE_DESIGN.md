@@ -321,8 +321,48 @@ Append **only** migration `v6` (never edit shipped `v1`–`v5`):
   - `pnpm build` — **PASS (exit 0)** (`shared`, `api`, `worker`).
 
 ### 15.5 Remaining Work for Phase 3B.4
-1. Add `Idempotency-Key: <opUuid>` header, `updateActivity()` (`PATCH`), `deleteActivity()` (`DELETE`), and `listActivities()` (`GET`) to `ActivitySyncApi`.
-2. Update `syncErrorClassifier.ts` to classify `410 ACTIVITY_DELETED` (`tombstone_confirmed` for `delete`, `activity_deleted` conflict for `update`/`create`) and `409 VERSION_CONFLICT` (`version_conflict`).
-3. Switch `SyncCoordinator` to `listEligibleOrderedJobs()`.
-4. Extend `ActivitySyncService.processJob()` to dispatch `update` and `delete` (including `includeDeleted: true` lookup, `server_snapshot_json` persistence, and chaining updated `server_version` into pending un-attempted dependent jobs).
-5. Share `syncNowPromiseRef` in `ActivityDataContext.retrySyncForActivity()`.
+*(Completed in Section 16 below.)*
+
+---
+
+## 16. Phase 3B.4 Implementation Summary (API Adapter & Sync Runner Execution)
+
+> **Status:** Complete & Unit/SQLite-Verified — Physical-device tests pending  
+> **Scope Boundary:** No conflict-resolution UI or later milestones started.
+
+### 16.1 Verified Endpoint & Payload Mappings (`apps/mobile/src/services/sync/activitySyncApi.ts`)
+Confirmed directly against `apps/api/src/modules/activities/activities.controller.ts`:
+- `POST /api/v1/activities/sync` (`uploadEnvelope`) — sends `Idempotency-Key: <opUuid>`.
+- `PATCH /api/v1/activities/:activityId` (`updateActivity`) — sends `Idempotency-Key: <opUuid>`, `If-Match: "<expectedVersion>"`, and partial body preserving explicit `notes: null` & `visibility`.
+- `DELETE /api/v1/activities/:activityId?expectedVersion=N` (`deleteActivity`) — sends `Idempotency-Key: <opUuid>` and `If-Match: "<expectedVersion>"`.
+- `GET /api/v1/activities?...` (`listActivities`) — URL-encodes `limit`, `cursor`, `sportType`, `updatedSinceUtc`, `includeDeleted`.
+- Preserved `POST /:activityId/gps/batch`, `PUT /:activityId/gym`, `PUT /:activityId/swimming`, and `GET /:activityId/sync-status` with optional `Idempotency-Key`.
+- Firebase ID tokens continue to be acquired dynamically by `AuthApiClient` (never stored in SQLite queue payloads).
+
+### 16.2 Queue Execution, Chained Versioning & Acknowledgement Semantics
+- **`SyncCoordinator`** switched to `listEligibleOrderedJobs(userId, nowUtc, 25)` — enforces clock-skew-safe per-activity ordering while independent activities continue freely.
+- **`SyncQueueRepository.markSynced()`** now keeps `local_activities.sync_status = 'pending'` whenever later unsettled jobs remain for the same activity, and safely advances `expected_server_version` (and matching payload fields) **only** on un-attempted `pending` dependents (`state = 'pending' AND attempt_count = 0`).
+- **`ActivitySyncService.processJob()`** dispatches `create`, `update`, and `delete`:
+  - `create`: `envelope -> details (GPS cursor / Gym / Swimming) -> markSynced`.
+  - `update`: `includeDeleted: true` lookup (allows already-attempted updates preceding delete to complete cleanly); validates returned `serverId` and positive integer `serverVersion`; preserves explicit `notes: null` and `visibility`.
+  - `delete`: validates `serverId`, `serverVersion`, and `deletedAtUtc`; `410 ACTIVITY_DELETED` confirms tombstone as `synced` and stores tombstone snapshot.
+- **`ActivityDataContext.retrySyncForActivity()`** shares `syncNowPromiseRef` to prevent overlapping `isSyncing` UI flicker.
+
+### 16.3 Error Handling (`apps/mobile/src/services/sync/syncErrorClassifier.ts`)
+- `409 VERSION_CONFLICT`: extracts and persists `serverActivity` snapshot via `saveServerSnapshot()`, sets `conflict` (never auto-retries or overwrites local data).
+- `409 IDEMPOTENCY_CONFLICT`: marks `conflict` without generating a replacement UUID.
+- `410 ACTIVITY_DELETED`: `tombstone_confirmed` (`synced`) for `delete`; `activity_deleted` (`conflict`, persists tombstone snapshot) for `update`/`create`.
+- Preserved `400`/`422` permanent, `401` pause + single token refresh, `403` denied, `404` permanent, `429` honoring `Retry-After`, `5xx` exponential backoff + jitter, `408`/timeout/offline retrying with the exact same `op_uuid` and payload.
+
+### 16.4 Test Evidence
+- Added `apps/mobile/test/syncExecution.spec.ts` covering `Idempotency-Key`/`If-Match`/`GET` query encoding, `409`/`410` operation-specific classification, end-to-end `create -> update (notes: null + timeout retry with identical op_uuid) -> delete` with chained `server_version`, `409 VERSION_CONFLICT` snapshot persistence without local overwrite, independent activity progress, `410` delete confirmation, and mid-pass account-switch halt.
+- Validation:
+  - `pnpm test` — **PASS (exit 0): 27/27 suites, 138/138 tests** (`shared`: 11, `api`: 31, `worker`: 3, `mobile`: 93).
+  - `pnpm typecheck` — **PASS (exit 0)** (`shared`, `api`, `worker`, `mobile`).
+  - `pnpm lint` — **PASS (exit 0)** (full lint + re-check on `syncExecution.spec.ts` after removing unused arg).
+  - `pnpm build` — **PASS (exit 0)** (`shared`, `api`, `worker`).
+
+### 16.5 Outstanding Issues & Next Steps
+- **Physical-device testing:** All 9 Samsung Galaxy A35 acceptance checks remain **PENDING** (note: `apps/mobile/.env` currently points to stale LAN IP `10.24.137.134:3000`; switch to `127.0.0.1:3000` with `adb reverse` for USB testing).
+- **Single-pass chaining:** `SyncCoordinator` evaluates one eligibility snapshot per pass, so a newly unblocked dependent `update`/`delete` executes on the next pass rather than immediately inside the same pass (safe and loop-free; revisit only if UX requires single-pass draining).
+- **Conflict-resolution UI & pull-sync:** Deferred pending explicit approval.
