@@ -1,12 +1,23 @@
 import {
   SYNC_LIMITS,
+  compareThreeWayMetadata,
   type ActivityVisibility,
+  type ConflictMetadataField,
+  type ConflictType,
   type UpdateActivityRequest,
 } from '@lft-strava/shared';
+import type { ConflictRepository } from '../storage/conflictRepository';
 import type { LocalActivityRepository } from '../storage/localActivityRepository';
 import type { LocalGpsPointRepository } from '../storage/localGpsPointRepository';
 import type { LocalIndoorRepository } from '../storage/localIndoorRepository';
 import type { ActivitySyncApi } from './activitySyncApi';
+import {
+  buildCanonicalConflictSnapshot,
+  buildDeletedConflictSnapshot,
+  buildLocalConflictSnapshot,
+  doesSnapshotMatchLocalActivity,
+  isCanonicalActivityResponse,
+} from './conflictHelpers';
 import { classifySyncError } from './syncErrorClassifier';
 import {
   buildEnvelopePayload,
@@ -43,6 +54,7 @@ export class ActivitySyncService {
       nowMs?: () => number;
       random?: () => number;
       gpsBatchSize?: number;
+      conflictRepo?: ConflictRepository;
     } = {},
   ) {}
 
@@ -114,7 +126,7 @@ export class ActivitySyncService {
     } catch (error) {
       const classified = classifySyncError(error, claimed.opType);
 
-      // Delete hitting 410 ACTIVITY_DELETED confirms the server tombstone safely.
+      // Delete hitting 410 ACTIVITY_DELETED confirms the server tombstone safely (fixes BUG-01).
       if (claimed.opType === 'delete' && classified.tombstoneConfirmed) {
         if (classified.serverSnapshot) {
           await this.queueRepo.saveServerSnapshot(
@@ -130,16 +142,37 @@ export class ActivitySyncService {
           typeof classified.serverSnapshot.serverVersion === 'number'
             ? classified.serverSnapshot.serverVersion
             : (targetActivity.serverVersion ?? claimed.expectedServerVersion ?? 1);
+        const resolvedServerId =
+          targetActivity.serverId ??
+          (typeof claimed.payload.serverId === 'string' ? claimed.payload.serverId : null) ??
+          (classified.serverSnapshot &&
+          'serverId' in classified.serverSnapshot &&
+          typeof classified.serverSnapshot.serverId === 'string'
+            ? classified.serverSnapshot.serverId
+            : null);
 
-        if (targetActivity.serverId) {
+        if (resolvedServerId) {
           await this.queueRepo.markSynced({
             userId: activeUserId,
             opUuid: claimed.opUuid,
             activityId: targetActivity.id,
-            serverId: targetActivity.serverId,
+            serverId: resolvedServerId,
             serverVersion: confirmedVersion,
             nowUtc: nowUtc(),
           });
+          if (
+            classified.serverSnapshot &&
+            'deletedAtUtc' in classified.serverSnapshot &&
+            classified.serverSnapshot.deletedAtUtc
+          ) {
+            await this.activityRepo
+              .markRemoteDeleted(activeUserId, targetActivity.id, {
+                deletedAtUtc: classified.serverSnapshot.deletedAtUtc,
+                serverVersion: confirmedVersion,
+                syncedAtUtc: nowUtc(),
+              })
+              .catch(() => undefined);
+          }
           return {
             opUuid: claimed.opUuid,
             activityId: targetActivity.id,
@@ -158,6 +191,23 @@ export class ActivitySyncService {
             nowUtc(),
           );
         }
+
+        const handledConflict = await this.handleDurableConflict(
+          activeUserId,
+          claimed,
+          targetActivity,
+          classified,
+          nowUtc(),
+        );
+        if (handledConflict === 'auto_resolved') {
+          return {
+            opUuid: claimed.opUuid,
+            activityId: targetActivity.id,
+            outcome: 'synced',
+            pauseQueue: false,
+          };
+        }
+
         await this.queueRepo.markFailure({
           userId: activeUserId,
           opUuid: claimed.opUuid,
@@ -268,14 +318,14 @@ export class ActivitySyncService {
     // Phase 1: Activity Envelope (always idempotent by client_activity_id + Idempotency-Key)
     let serverId = activity.serverId;
     let serverVersion = activity.serverVersion ?? 1;
+    let envelopeAckUpdatedAt: string | null = null;
+    const sentEnvelope = buildEnvelopePayload(activity);
 
     if (!serverId || claimed.syncPhase === 'envelope') {
-      const envelopeAck = await this.api.uploadEnvelope(
-        buildEnvelopePayload(activity),
-        claimed.opUuid,
-      );
+      const envelopeAck = await this.api.uploadEnvelope(sentEnvelope, claimed.opUuid);
       serverId = envelopeAck.serverId;
       serverVersion = envelopeAck.serverVersion;
+      envelopeAckUpdatedAt = envelopeAck.updatedAtUtc;
       await this.queueRepo.saveEnvelopeAck({
         userId: activeUserId,
         opUuid: claimed.opUuid,
@@ -312,14 +362,40 @@ export class ActivitySyncService {
     }
 
     // Phase 3: Final confirmation (keeps activity pending if later update/delete jobs are queued)
+    const syncedAtUtc = nowUtc();
     await this.queueRepo.markSynced({
       userId: activeUserId,
       opUuid: claimed.opUuid,
       activityId: activity.id,
       serverId,
       serverVersion,
-      nowUtc: nowUtc(),
+      nowUtc: syncedAtUtc,
     });
+    // Persist canonical base server snapshot only if `recordServerSyncAcknowledgement` exists
+    // (safe compatibility with lightweight unit-test stubs).
+    if (
+      envelopeAckUpdatedAt &&
+      typeof this.activityRepo.recordServerSyncAcknowledgement === 'function'
+    ) {
+      await this.activityRepo
+        .recordServerSyncAcknowledgement(activeUserId, activity.id, {
+          snapshot: {
+            serverId,
+            clientActivityId: activity.clientActivityId,
+            sportType: activity.sportType,
+            engineType: activity.engineType,
+            title: sentEnvelope.title,
+            notes: sentEnvelope.notes ?? null,
+            visibility: sentEnvelope.visibility ?? activity.visibility,
+            version: serverVersion,
+            updatedAtUtc: envelopeAckUpdatedAt,
+            deleted: false,
+            deletedAtUtc: null,
+          },
+          syncedAtUtc,
+        })
+        .catch(() => undefined);
+    }
   }
 
   private async executeUpdate(
@@ -328,7 +404,11 @@ export class ActivitySyncService {
     activity: NonNullable<Awaited<ReturnType<LocalActivityRepository['getActivityById']>>>,
     nowUtc: () => string,
   ): Promise<void> {
-    if (!activity.serverId) {
+    // Fallback to claimed.payload.serverId when local row lacks serverId (fixes BUG-12).
+    const serverId =
+      activity.serverId ??
+      (typeof claimed.payload.serverId === 'string' ? claimed.payload.serverId : null);
+    if (!serverId) {
       throw new Error('Cannot sync update without a verified serverId.');
     }
     const expectedVersion = claimed.expectedServerVersion ?? activity.serverVersion;
@@ -352,9 +432,9 @@ export class ActivitySyncService {
       request.visibility = claimed.payload.visibility as ActivityVisibility;
     }
 
-    const ack = await this.api.updateActivity(activity.serverId, request, claimed.opUuid);
+    const ack = await this.api.updateActivity(serverId, request, claimed.opUuid);
     if (
-      ack.serverId !== activity.serverId ||
+      ack.serverId !== serverId ||
       typeof ack.serverVersion !== 'number' ||
       !Number.isInteger(ack.serverVersion) ||
       ack.serverVersion < 1
@@ -362,14 +442,35 @@ export class ActivitySyncService {
       throw new Error('Server returned an invalid update acknowledgement.');
     }
 
+    const syncedAtUtc = nowUtc();
     await this.queueRepo.markSynced({
       userId: activeUserId,
       opUuid: claimed.opUuid,
       activityId: activity.id,
       serverId: ack.serverId,
       serverVersion: ack.serverVersion,
-      nowUtc: nowUtc(),
+      nowUtc: syncedAtUtc,
     });
+    if (typeof this.activityRepo.recordServerSyncAcknowledgement === 'function') {
+      await this.activityRepo
+        .recordServerSyncAcknowledgement(activeUserId, activity.id, {
+          snapshot: {
+            serverId: ack.serverId,
+            clientActivityId: ack.clientActivityId,
+            sportType: activity.sportType,
+            engineType: activity.engineType,
+            title: ack.title,
+            notes: ack.notes,
+            visibility: ack.visibility,
+            version: ack.serverVersion,
+            updatedAtUtc: ack.updatedAtUtc,
+            deleted: false,
+            deletedAtUtc: null,
+          },
+          syncedAtUtc,
+        })
+        .catch(() => undefined);
+    }
   }
 
   private async executeDelete(
@@ -406,6 +507,132 @@ export class ActivitySyncService {
       serverVersion: ack.serverVersion,
       nowUtc: nowUtc(),
     });
+  }
+
+  private async handleDurableConflict(
+    activeUserId: string,
+    claimed: SyncOutboxJob,
+    activity: NonNullable<Awaited<ReturnType<LocalActivityRepository['getActivityById']>>>,
+    classified: ReturnType<typeof classifySyncError>,
+    nowUtc: string,
+  ): Promise<'auto_resolved' | 'conflict_opened'> {
+    const conflictRepo = this.options.conflictRepo;
+    if (!conflictRepo) {
+      return 'conflict_opened';
+    }
+
+    const localSnapshot = buildLocalConflictSnapshot(activity);
+    const payloadServerId =
+      typeof claimed.payload.serverId === 'string' ? claimed.payload.serverId : null;
+
+    let conflictType: ConflictType = 'version_conflict';
+    let serverSnapshot = null;
+    let conflictingFields: ConflictMetadataField[] = [];
+    let proposedMerge = null;
+
+    if (classified.category === 'idempotency_conflict') {
+      conflictType = 'idempotency_conflict';
+    } else if (classified.category === 'activity_deleted') {
+      conflictType =
+        claimed.opType === 'update' ? 'remote_deletion_with_local_changes' : 'activity_deleted';
+      if (
+        classified.serverSnapshot &&
+        'deletedAtUtc' in classified.serverSnapshot &&
+        typeof classified.serverSnapshot.deletedAtUtc === 'string'
+      ) {
+        serverSnapshot = buildDeletedConflictSnapshot(
+          activity,
+          {
+            deletedAtUtc: classified.serverSnapshot.deletedAtUtc,
+            serverVersion:
+              'serverVersion' in classified.serverSnapshot
+                ? classified.serverSnapshot.serverVersion
+                : 'version' in classified.serverSnapshot
+                  ? classified.serverSnapshot.version
+                  : undefined,
+            serverId:
+              'serverId' in classified.serverSnapshot
+                ? classified.serverSnapshot.serverId
+                : undefined,
+            clientActivityId:
+              'clientActivityId' in classified.serverSnapshot
+                ? classified.serverSnapshot.clientActivityId
+                : undefined,
+          },
+          payloadServerId,
+        );
+      }
+    } else if (isCanonicalActivityResponse(classified.serverSnapshot)) {
+      const candidate = buildCanonicalConflictSnapshot(classified.serverSnapshot);
+      if (!doesSnapshotMatchLocalActivity(activity, candidate)) {
+        conflictType = 'idempotency_conflict';
+      } else {
+        serverSnapshot = candidate;
+        if (claimed.opType === 'update') {
+          const merge = compareThreeWayMetadata({
+            base: activity.baseServerSnapshot
+              ? {
+                  title: activity.baseServerSnapshot.title,
+                  notes: activity.baseServerSnapshot.notes,
+                  visibility: activity.baseServerSnapshot.visibility,
+                }
+              : null,
+            local: {
+              title: activity.title,
+              notes: activity.notes,
+              visibility: activity.visibility,
+            },
+            server: {
+              title: candidate.title,
+              notes: candidate.notes,
+              visibility: candidate.visibility,
+            },
+            localDeleted: activity.deletedAtUtc !== null,
+            remoteDeleted: candidate.deleted,
+          });
+
+          if (merge.canAutoMerge && (merge.reason === 'no_changes' || merge.reason === 'converged')) {
+            // Identical desired state -> auto-resolve cleanly without disturbing the user.
+            await this.queueRepo.markSynced({
+              userId: activeUserId,
+              opUuid: claimed.opUuid,
+              activityId: activity.id,
+              serverId: candidate.serverId!,
+              serverVersion: candidate.version!,
+              nowUtc,
+            });
+            if (typeof this.activityRepo.recordServerSyncAcknowledgement === 'function') {
+              await this.activityRepo.recordServerSyncAcknowledgement(activeUserId, activity.id, {
+                snapshot: candidate,
+                syncedAtUtc: nowUtc,
+              });
+            }
+            return 'auto_resolved';
+          }
+
+          conflictingFields = merge.overlappingFields;
+          proposedMerge = merge.canAutoMerge ? merge.proposedMerge : null;
+        }
+      }
+    }
+
+    const existing = await conflictRepo.getOpenConflictForActivity(activeUserId, activity.id);
+    if (existing) {
+      await conflictRepo.markDismissed(activeUserId, existing.id, { dismissedAtUtc: nowUtc });
+    }
+    await conflictRepo.createConflict({
+      userId: activeUserId,
+      activityId: activity.id,
+      opUuid: claimed.opUuid,
+      conflictType,
+      baseSnapshot: activity.baseServerSnapshot ?? null,
+      localSnapshot,
+      serverSnapshot,
+      conflictingFields,
+      proposedMerge,
+      nowUtc,
+    });
+    return 'conflict_opened';
   }
 
   private async failPermanently(

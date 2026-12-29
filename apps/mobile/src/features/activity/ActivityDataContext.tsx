@@ -1,19 +1,29 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type {
+  ActivityConflictRecord,
   ActivityDomainRecord,
   ActivityHistoryFilter,
+  ConflictMetadataValues,
+  ConflictResolutionAction,
   LocalActiveSessionRecord,
   SyncQueueSummary,
 } from '@lft-strava/shared';
 import { logger } from '../../services/logger';
+import { ConflictRepository } from '../../services/storage/conflictRepository';
 import { LocalActivityDetailRepository } from '../../services/storage/localActivityDetailRepository';
 import { LocalActivityRepository } from '../../services/storage/localActivityRepository';
 import { LocalGpsPointRepository } from '../../services/storage/localGpsPointRepository';
 import { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
+import { ActivityDetailHydrationService } from '../../services/sync/activityDetailHydrationService';
+import { ActivityPullSyncService } from '../../services/sync/activityPullSyncService';
 import { ActivitySyncApi } from '../../services/sync/activitySyncApi';
 import { ActivitySyncService } from '../../services/sync/activitySyncService';
+import {
+  ConflictResolutionService,
+  type ResolveConflictResult,
+} from '../../services/sync/conflictResolutionService';
 import { SyncCoordinator } from '../../services/sync/syncCoordinator';
 import {
   SyncQueueRepository,
@@ -45,6 +55,14 @@ export interface ActivityDataContextValue {
   syncNow: () => Promise<void>;
   retrySyncForActivity: (activityId: string) => Promise<void>;
   getLatestSyncJob: (activityId: string) => Promise<SyncOutboxJob | null>;
+  openConflicts: ActivityConflictRecord[];
+  getOpenConflictForActivity: (activityId: string) => Promise<ActivityConflictRecord | null>;
+  resolveConflict: (params: {
+    conflictId: string;
+    action: ConflictResolutionAction;
+    mergedValues?: ConflictMetadataValues;
+  }) => Promise<ResolveConflictResult | null>;
+  dismissConflict: (conflictId: string) => Promise<void>;
   listFiltered: (filter: ActivityHistoryFilter) => Promise<ActivityDomainRecord[]>;
   loadActivityDetail: (activityId: string) => Promise<ActivityDetailViewModel | null>;
   loadPersonalRecordCandidates: () => Promise<PersonalRecordCandidate[]>;
@@ -69,12 +87,14 @@ export function ActivityDataProvider({
   const gpsRepoRef = useRef<LocalGpsPointRepository | null>(null);
   const indoorRepoRef = useRef<LocalIndoorRepository | null>(null);
   const syncQueueRepoRef = useRef<SyncQueueRepository | null>(null);
+  const conflictRepoRef = useRef<ConflictRepository | null>(null);
   const coordinatorRef = useRef<SyncCoordinator | null>(null);
   const openPromiseRef = useRef<Promise<{
     activityRepo: LocalActivityRepository;
     gpsPointRepo: LocalGpsPointRepository;
     indoorRepo: LocalIndoorRepository;
     syncQueueRepo: SyncQueueRepository;
+    conflictRepo: ConflictRepository;
   }> | null>(null);
   const coordinatorPromiseRef = useRef<Promise<SyncCoordinator> | null>(null);
   const syncNowPromiseRef = useRef<Promise<void> | null>(null);
@@ -87,6 +107,7 @@ export function ActivityDataProvider({
   activeUserIdRef.current = verifiedUserId;
 
   const [activities, setActivities] = useState<ActivityDomainRecord[]>([]);
+  const [openConflicts, setOpenConflicts] = useState<ActivityConflictRecord[]>([]);
   const [syncSummary, setSyncSummary] = useState<SyncQueueSummary>(EMPTY_SYNC_SUMMARY);
   const [interruptedSession, setInterruptedSession] = useState<LocalActiveSessionRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -100,18 +121,21 @@ export function ActivityDataProvider({
     gpsPointRepo: LocalGpsPointRepository;
     indoorRepo: LocalIndoorRepository;
     syncQueueRepo: SyncQueueRepository;
+    conflictRepo: ConflictRepository;
   }> => {
     if (
       repoRef.current &&
       gpsRepoRef.current &&
       indoorRepoRef.current &&
-      syncQueueRepoRef.current
+      syncQueueRepoRef.current &&
+      conflictRepoRef.current
     ) {
       return {
         activityRepo: repoRef.current,
         gpsPointRepo: gpsRepoRef.current,
         indoorRepo: indoorRepoRef.current,
         syncQueueRepo: syncQueueRepoRef.current,
+        conflictRepo: conflictRepoRef.current,
       };
     }
     if (!openPromiseRef.current) {
@@ -122,11 +146,13 @@ export function ActivityDataProvider({
           const gpsPointRepo = new LocalGpsPointRepository(db);
           const indoorRepo = new LocalIndoorRepository(db);
           const syncQueueRepo = new SyncQueueRepository(db);
+          const conflictRepo = new ConflictRepository(db);
           repoRef.current = activityRepo;
           gpsRepoRef.current = gpsPointRepo;
           indoorRepoRef.current = indoorRepo;
           syncQueueRepoRef.current = syncQueueRepo;
-          return { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo };
+          conflictRepoRef.current = conflictRepo;
+          return { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo, conflictRepo };
         })
         .catch((error) => {
           openPromiseRef.current = null;
@@ -142,7 +168,7 @@ export function ActivityDataProvider({
     }
     if (!coordinatorPromiseRef.current) {
       coordinatorPromiseRef.current = ensureRepositories()
-        .then(({ activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo }) => {
+        .then(({ activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo, conflictRepo }) => {
           const api = new ActivitySyncApi(getApiClient());
           const service = new ActivitySyncService(
             syncQueueRepo,
@@ -150,11 +176,17 @@ export function ActivityDataProvider({
             gpsPointRepo,
             indoorRepo,
             api,
+            { conflictRepo },
           );
+          const pullSyncService = dbRef.current
+            ? new ActivityPullSyncService(dbRef.current, api)
+            : undefined;
           const coordinator = new SyncCoordinator(
             syncQueueRepo,
             service,
             () => activeUserIdRef.current,
+            Date.now,
+            pullSyncService,
           );
           coordinatorRef.current = coordinator;
           return coordinator;
@@ -175,6 +207,7 @@ export function ActivityDataProvider({
       gpsRepoRef.current = null;
       indoorRepoRef.current = null;
       syncQueueRepoRef.current = null;
+      conflictRepoRef.current = null;
       coordinatorRef.current = null;
       openPromiseRef.current = null;
       coordinatorPromiseRef.current = null;
@@ -187,6 +220,7 @@ export function ActivityDataProvider({
     async (filter?: ActivityHistoryFilter): Promise<void> => {
       if (!verifiedUserId) {
         setActivities([]);
+        setOpenConflicts([]);
         setSyncSummary(EMPTY_SYNC_SUMMARY);
         setInterruptedSession(null);
         setLastSyncError(null);
@@ -200,15 +234,17 @@ export function ActivityDataProvider({
       setIsLoading(true);
       setLoadError(null);
       try {
-        const { activityRepo: repo, syncQueueRepo } = await ensureRepositories();
+        const { activityRepo: repo, syncQueueRepo, conflictRepo } = await ensureRepositories();
         const recovery = await repo.recoverInterruptedState(verifiedUserId);
-        const [rows, summary] = await Promise.all([
+        const [rows, summary, conflicts] = await Promise.all([
           repo.listActivities(verifiedUserId, filter),
           syncQueueRepo.getSummary(verifiedUserId),
+          conflictRepo.listConflicts(verifiedUserId, { status: ['open', 'resolving'] }),
         ]);
         setInterruptedSession(recovery.interruptedSession);
         setActivities(rows);
         setSyncSummary(summary);
+        setOpenConflicts(conflicts);
       } catch (error) {
         const message =
           error instanceof Error ? error.message : 'Unable to read local activity storage.';
@@ -238,9 +274,13 @@ export function ActivityDataProvider({
         setSyncSummary(report.summary);
         setIsOffline(report.offlinePaused);
         setLastSyncError(report.lastError);
-        const { activityRepo } = await ensureRepositories();
-        const rows = await activityRepo.listActivities(userId);
+        const { activityRepo, conflictRepo } = await ensureRepositories();
+        const [rows, conflicts] = await Promise.all([
+          activityRepo.listActivities(userId),
+          conflictRepo.listConflicts(userId, { status: ['open', 'resolving'] }),
+        ]);
         setActivities(rows);
+        setOpenConflicts(conflicts);
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Synchronization failed.';
         logger.error('Sync pass failed', { error: msg });
@@ -303,6 +343,62 @@ export function ActivityDataProvider({
     [ensureRepositories, verifiedUserId],
   );
 
+  const getOpenConflictForActivity = useCallback(
+    async (activityId: string): Promise<ActivityConflictRecord | null> => {
+      if (!verifiedUserId) {
+        return null;
+      }
+      const { conflictRepo } = await ensureRepositories();
+      return conflictRepo.getOpenConflictForActivity(verifiedUserId, activityId);
+    },
+    [ensureRepositories, verifiedUserId],
+  );
+
+  const resolveConflict = useCallback(
+    async (params: {
+      conflictId: string;
+      action: ConflictResolutionAction;
+      mergedValues?: ConflictMetadataValues;
+    }): Promise<ResolveConflictResult | null> => {
+      if (!verifiedUserId) {
+        return null;
+      }
+      await ensureRepositories();
+      if (!dbRef.current) {
+        return null;
+      }
+      const resolver = new ConflictResolutionService(dbRef.current);
+      const result = await resolver.resolveConflict({
+        activeUserId: verifiedUserId,
+        conflictId: params.conflictId,
+        action: params.action,
+        mergedValues: params.mergedValues,
+      });
+      await refresh();
+      if (result.queuedOpUuid) {
+        void syncNow();
+      }
+      return result;
+    },
+    [ensureRepositories, refresh, syncNow, verifiedUserId],
+  );
+
+  const dismissConflict = useCallback(
+    async (conflictId: string): Promise<void> => {
+      if (!verifiedUserId) {
+        return;
+      }
+      await ensureRepositories();
+      if (!dbRef.current) {
+        return;
+      }
+      const resolver = new ConflictResolutionService(dbRef.current);
+      await resolver.dismissConflict(verifiedUserId, conflictId);
+      await refresh();
+    },
+    [ensureRepositories, refresh, verifiedUserId],
+  );
+
   const listFiltered = useCallback(
     async (filter: ActivityHistoryFilter): Promise<ActivityDomainRecord[]> => {
       if (!verifiedUserId) {
@@ -320,10 +416,21 @@ export function ActivityDataProvider({
         return null;
       }
       const { activityRepo, gpsPointRepo, indoorRepo } = await ensureRepositories();
+      if (dbRef.current) {
+        try {
+          const hydrationService = new ActivityDetailHydrationService(
+            dbRef.current,
+            new ActivitySyncApi(getApiClient()),
+          );
+          await hydrationService.hydrateIfMissing(verifiedUserId, activityId);
+        } catch {
+          // Offline or transient detail fetch error: safely render locally persisted data.
+        }
+      }
       const loader = new LocalActivityDetailRepository(activityRepo, gpsPointRepo, indoorRepo);
       return loader.loadActivityDetail(verifiedUserId, activityId);
     },
-    [ensureRepositories, verifiedUserId],
+    [ensureRepositories, getApiClient, verifiedUserId],
   );
 
   const loadPersonalRecordCandidates = useCallback(async (): Promise<PersonalRecordCandidate[]> => {
@@ -370,6 +477,10 @@ export function ActivityDataProvider({
       syncNow,
       retrySyncForActivity,
       getLatestSyncJob,
+      openConflicts,
+      getOpenConflictForActivity,
+      resolveConflict,
+      dismissConflict,
       listFiltered,
       loadActivityDetail,
       loadPersonalRecordCandidates,
@@ -377,8 +488,10 @@ export function ActivityDataProvider({
     }),
     [
       activities,
+      dismissConflict,
       ensureRepositories,
       getLatestSyncJob,
+      getOpenConflictForActivity,
       interruptedSession,
       isLoading,
       isOffline,
@@ -388,7 +501,9 @@ export function ActivityDataProvider({
       loadActivityDetail,
       loadError,
       loadPersonalRecordCandidates,
+      openConflicts,
       refresh,
+      resolveConflict,
       retrySyncForActivity,
       syncNow,
       syncSummary,

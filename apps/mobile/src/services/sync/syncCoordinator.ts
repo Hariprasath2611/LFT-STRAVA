@@ -1,4 +1,5 @@
 import type { SyncQueueSummary } from '@lft-strava/shared';
+import type { ActivityPullSyncService, PullSyncReport } from './activityPullSyncService';
 import type { ActivitySyncService, SyncJobOutcome } from './activitySyncService';
 import type { SyncQueueRepository } from './syncQueueRepository';
 
@@ -12,6 +13,7 @@ export interface SyncRunReport {
   failedCount: number;
   conflictCount: number;
   outcomes: SyncJobOutcome[];
+  pullReport?: PullSyncReport | null;
   summary: SyncQueueSummary;
   lastError: string | null;
 }
@@ -28,6 +30,7 @@ export class SyncCoordinator {
     private readonly syncService: ActivitySyncService,
     private readonly getAuthenticatedUserId: () => string | null,
     private readonly nowMs: () => number = Date.now,
+    private readonly pullSyncService?: ActivityPullSyncService,
   ) {}
 
   isRunning(): boolean {
@@ -127,6 +130,24 @@ export class SyncCoordinator {
       }
     }
 
+    let pullReport: PullSyncReport | null = null;
+    if (
+      this.pullSyncService &&
+      !offlinePaused &&
+      !authPaused &&
+      this.getAuthenticatedUserId() === userId
+    ) {
+      try {
+        pullReport = await this.pullSyncService.pullDeltas(userId, this.getAuthenticatedUserId);
+        if (pullReport.authPaused) {
+          authPaused = true;
+        }
+      } catch (err) {
+        lastError =
+          err instanceof Error ? err.message : 'Unable to refresh remote activity changes.';
+      }
+    }
+
     const summary = await this.queueRepo.getSummary(userId);
     return {
       userId,
@@ -138,6 +159,7 @@ export class SyncCoordinator {
       failedCount,
       conflictCount,
       outcomes,
+      pullReport,
       summary,
       lastError,
     };

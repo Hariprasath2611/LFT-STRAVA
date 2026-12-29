@@ -1,5 +1,6 @@
 import {
   SYNC_LIMITS,
+  type ActivityDetailsResponse,
   type ActivitySyncStatusResponse,
   type DeleteActivityResponse,
   type ListActivitiesQuery,
@@ -170,6 +171,14 @@ export class ActivitySyncApi {
   getSyncStatus(serverId: string): Promise<ActivitySyncStatusResponse> {
     return this.http.authenticatedRequest<ActivitySyncStatusResponse>(
       `/activities/${encodeURIComponent(serverId)}/sync-status`,
+      { method: 'GET' },
+      { timeoutMs: this.timeoutMs },
+    );
+  }
+
+  getActivityDetails(serverId: string): Promise<ActivityDetailsResponse> {
+    return this.http.authenticatedRequest<ActivityDetailsResponse>(
+      `/activities/${encodeURIComponent(serverId)}/details`,
       { method: 'GET' },
       { timeoutMs: this.timeoutMs },
     );

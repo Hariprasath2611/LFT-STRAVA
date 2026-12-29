@@ -69,10 +69,16 @@ export function extractActivityDeletedData(
     return null;
   }
   const serverVersion = error.data.serverVersion;
+  const serverId = error.data.serverId;
+  const clientActivityId = error.data.clientActivityId;
   return {
     deletedAtUtc,
     ...(typeof serverVersion === 'number' && Number.isInteger(serverVersion) && serverVersion >= 1
       ? { serverVersion }
+      : {}),
+    ...(typeof serverId === 'string' && serverId.trim().length > 0 ? { serverId: serverId.trim() } : {}),
+    ...(typeof clientActivityId === 'string' && clientActivityId.trim().length > 0
+      ? { clientActivityId: clientActivityId.trim() }
       : {}),
   };
 }
