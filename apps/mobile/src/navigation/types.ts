@@ -19,8 +19,9 @@ export type AppStackParamList = {
   Notifications: undefined;
   Privacy: undefined;
   EditProfile: undefined;
-  ActivityHistory: undefined;
+  ActivityHistory: { initialFilter?: 'all' | 'conflicts' } | undefined;
   ActivityDetail: { activityId: string };
+  ConflictReview: { activityId: string };
 };
 
 export type ProtectedRouteName = keyof AppStackParamList;

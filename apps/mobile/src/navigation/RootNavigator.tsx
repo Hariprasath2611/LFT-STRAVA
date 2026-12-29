@@ -10,6 +10,7 @@ import { BottomTabBar, type MainTabKey } from '../components/BottomTabBar';
 import { ActivityDetailScreen } from '../features/activity/screens/ActivityDetailScreen';
 import { ActivityHistoryScreen } from '../features/activity/screens/ActivityHistoryScreen';
 import { ActivityOverviewScreen } from '../features/activity/screens/ActivityOverviewScreen';
+import { ConflictReviewScreen } from '../features/activity/screens/ConflictReviewScreen';
 import { useAuth } from '../features/auth/AuthContext';
 import { ForgotPasswordScreen } from '../features/auth/screens/ForgotPasswordScreen';
 import { LoginScreen } from '../features/auth/screens/LoginScreen';
@@ -111,6 +112,9 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
             onOpenActivity={() => setActiveTab('Activity')}
             onOpenActivityHistory={() => navigation.navigate('ActivityHistory')}
             onOpenChallenges={() => setActiveTab('Challenges')}
+            onOpenConflicts={() =>
+              navigation.navigate('ActivityHistory', { initialFilter: 'conflicts' })
+            }
             onOpenGoals={() => navigation.navigate('Goals')}
             onOpenNotifications={() => navigation.navigate('Notifications')}
             onOpenProfile={() => setActiveTab('Profile')}
@@ -197,7 +201,14 @@ export function RootNavigator(): React.JSX.Element {
             {({ navigation }) => <GoalsScreen onBack={() => navigation.goBack()} />}
           </AppStack.Screen>
           <AppStack.Screen name="Notifications">
-            {({ navigation }) => <NotificationsScreen onBack={() => navigation.goBack()} />}
+            {({ navigation }) => (
+              <NotificationsScreen
+                onBack={() => navigation.goBack()}
+                onOpenConflictReview={(activityId) =>
+                  navigation.navigate('ConflictReview', { activityId })
+                }
+              />
+            )}
           </AppStack.Screen>
           <AppStack.Screen name="Privacy">
             {({ navigation }) => <PrivacyScreen onBack={() => navigation.goBack()} />}
@@ -206,11 +217,15 @@ export function RootNavigator(): React.JSX.Element {
             {({ navigation }) => <EditProfileScreen onBack={() => navigation.goBack()} />}
           </AppStack.Screen>
           <AppStack.Screen name="ActivityHistory">
-            {({ navigation }) => (
+            {({ navigation, route }) => (
               <ActivityHistoryScreen
+                initialFilter={route.params?.initialFilter}
                 onBack={() => navigation.goBack()}
                 onOpenActivity={() =>
                   navigation.navigate('MainTabs', { initialTab: 'Activity' })
+                }
+                onOpenConflictReview={(activityId) =>
+                  navigation.navigate('ConflictReview', { activityId })
                 }
                 onOpenDetail={(activityId) =>
                   navigation.navigate('ActivityDetail', { activityId })
@@ -223,6 +238,24 @@ export function RootNavigator(): React.JSX.Element {
               <ActivityDetailScreen
                 activityId={route.params.activityId}
                 onBack={() => navigation.goBack()}
+                onOpenConflictReview={(activityId) =>
+                  navigation.navigate('ConflictReview', { activityId })
+                }
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="ConflictReview">
+            {({ navigation, route }) => (
+              <ConflictReviewScreen
+                activityId={route.params.activityId}
+                onBack={() => navigation.goBack()}
+                onResolvedNavigate={(nextActivityId) => {
+                  if (nextActivityId) {
+                    navigation.replace('ActivityDetail', { activityId: nextActivityId });
+                  } else {
+                    navigation.navigate('ActivityHistory');
+                  }
+                }}
               />
             )}
           </AppStack.Screen>

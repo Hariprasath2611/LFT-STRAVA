@@ -19,6 +19,7 @@ export const PROTECTED_ROUTES: readonly (keyof AppStackParamList)[] = [
   'EditProfile',
   'ActivityHistory',
   'ActivityDetail',
+  'ConflictReview',
 ] as const;
 
 export const PUBLIC_ROUTES: readonly (keyof AuthStackParamList)[] = [
