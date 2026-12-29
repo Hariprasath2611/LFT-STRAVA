@@ -464,4 +464,130 @@ describe('Live PostgreSQL/PostGIS activity sync integration tests', () => {
     const reApplied = await runMigrationsUp(db.getPool(), migrationsDir);
     expect(reApplied).toEqual(['007_sync_idempotency_keys']);
   });
+
+  it('purges 90-day deleted child content and expired idempotency keys while preserving minimal tombstones', async () => {
+    const user = await usersRepo.createUser({ email: `retention-${randomUUID()}@lft.test` });
+    createdUserIds.push(user.id);
+
+    // 1. Create a swim activity with a lap and soft-delete it 95 days ago.
+    const oldSwim = await syncService.upsertActivityEnvelope(user.id, {
+      clientActivityId: randomUUID(),
+      sportType: 'swimming',
+      engineType: 'indoor_manual',
+      title: 'Old Swim To Purge',
+      notes: 'Private old note',
+      startedAtUtc: '2026-09-01T06:00:00.000Z',
+      endedAtUtc: '2026-09-01T06:30:00.000Z',
+      localTimezone: 'UTC',
+      durationSeconds: 1800,
+      distanceMeters: 500,
+      visibility: 'followers_only',
+      clientVersion: 1,
+    });
+    const oldSwimId = oldSwim.response.serverId;
+    await syncService.syncSwimDetails(user.id, oldSwimId, {
+      poolLengthValue: 25,
+      poolLengthUnit: 'm',
+      entryMode: 'live_timer',
+      laps: [
+        {
+          lapNumber: 1,
+          lapDurationSeconds: 60,
+          recordedAtUtc: '2026-09-01T06:01:00.000Z',
+        },
+      ],
+    });
+    await db.query(
+      `UPDATE activities SET deleted_at_utc = NOW() - INTERVAL '95 days' WHERE id = $1`,
+      [oldSwimId],
+    );
+
+    // 2. Create a recent soft-deleted swim activity (10 days ago) — must NOT be purged.
+    const recentSwim = await syncService.upsertActivityEnvelope(user.id, {
+      clientActivityId: randomUUID(),
+      sportType: 'swimming',
+      engineType: 'indoor_manual',
+      title: 'Recent Deleted Swim',
+      notes: 'Keep within 90 days',
+      startedAtUtc: '2026-12-10T06:00:00.000Z',
+      endedAtUtc: '2026-12-10T06:20:00.000Z',
+      localTimezone: 'UTC',
+      durationSeconds: 1200,
+      distanceMeters: 250,
+      visibility: 'only_me',
+      clientVersion: 1,
+    });
+    const recentSwimId = recentSwim.response.serverId;
+    await syncService.syncSwimDetails(user.id, recentSwimId, {
+      poolLengthValue: 25,
+      poolLengthUnit: 'm',
+      entryMode: 'live_timer',
+      laps: [
+        {
+          lapNumber: 1,
+          lapDurationSeconds: 55,
+          recordedAtUtc: '2026-12-10T06:01:00.000Z',
+        },
+      ],
+    });
+    await db.query(
+      `UPDATE activities SET deleted_at_utc = NOW() - INTERVAL '10 days' WHERE id = $1`,
+      [recentSwimId],
+    );
+
+    // 3. Insert an expired idempotency key.
+    const expiredKey = randomUUID();
+    await db.query(
+      `INSERT INTO sync_idempotency_keys (
+         user_id, idempotency_key, operation_type, entity_id, request_hash,
+         status, response_status, response_body, expires_at
+       )
+       VALUES ($1, $2, 'update', $3, 'abc123', 'completed', 200, '{}'::jsonb, NOW() - INTERVAL '2 days')`,
+      [user.id, expiredKey, oldSwimId],
+    );
+
+    const purged = await activitiesRepo.purgeDeletedActivityContentOlderThan(90);
+    const prunedKeys = await idempotencyRepo.pruneExpired();
+
+    expect(purged.deletedSwimLaps).toBeGreaterThanOrEqual(1);
+    expect(purged.deletedSwimSessions).toBeGreaterThanOrEqual(1);
+    expect(purged.scrubbedTombstones).toBeGreaterThanOrEqual(1);
+    expect(prunedKeys).toBeGreaterThanOrEqual(1);
+
+    // Old tombstone row preserved with scrubbed metadata and zero child rows
+    const oldRow = await activitiesRepo.findByIdForUser(user.id, oldSwimId, true);
+    expect(oldRow).not.toBeNull();
+    expect(oldRow?.title).toBe('Deleted activity');
+    expect(oldRow?.notes).toBeNull();
+    expect(oldRow?.deleted_at_utc).not.toBeNull();
+
+    const oldLapCount = await db.query<{ cnt: string }>(
+      `SELECT COUNT(*)::TEXT AS cnt FROM swim_laps WHERE activity_id = $1`,
+      [oldSwimId],
+    );
+    expect(Number(oldLapCount.rows[0]?.cnt)).toBe(0);
+
+    // Recent tombstone (< 90 days) completely untouched
+    const recentRow = await activitiesRepo.findByIdForUser(user.id, recentSwimId, true);
+    expect(recentRow?.title).toBe('Recent Deleted Swim');
+    expect(recentRow?.notes).toBe('Keep within 90 days');
+
+    const recentLapCount = await db.query<{ cnt: string }>(
+      `SELECT COUNT(*)::TEXT AS cnt FROM swim_laps WHERE activity_id = $1`,
+      [recentSwimId],
+    );
+    expect(Number(recentLapCount.rows[0]?.cnt)).toBe(1);
+
+    // Expired key removed
+    const keyRow = await db.query<{ cnt: string }>(
+      `SELECT COUNT(*)::TEXT AS cnt FROM sync_idempotency_keys WHERE user_id = $1 AND idempotency_key = $2`,
+      [user.id, expiredKey],
+    );
+    expect(Number(keyRow.rows[0]?.cnt)).toBe(0);
+
+    // Second run is a clean no-op for the already-scrubbed row
+    const secondRun = await activitiesRepo.purgeDeletedActivityContentOlderThan(90);
+    expect(secondRun.deletedSwimLaps).toBe(0);
+    expect(secondRun.scrubbedTombstones).toBe(0);
+  });
 });

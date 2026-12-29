@@ -341,4 +341,104 @@ export class ActivitiesRepository extends BaseRepository {
       executor,
     );
   }
+
+  /**
+   * Purges heavy child data (GPS points, routes, track chunks, splits, Gym exercises/sets,
+   * Swim sessions/laps) and scrubs free-text metadata for activities soft-deleted longer
+   * than `retentionDays`, while preserving the minimal durable tombstone row so other
+   * devices still receive 410 / tombstone reconciliation.
+   *
+   * Already-scrubbed tombstones are excluded from the metadata UPDATE so `updated_at`
+   * does not churn on subsequent daily runs.
+   */
+  async purgeDeletedActivityContentOlderThan(
+    retentionDays: number,
+    executor?: QueryExecutor,
+  ): Promise<{
+    deletedGpsPoints: number;
+    deletedRoutes: number;
+    deletedTrackChunks: number;
+    deletedSplits: number;
+    deletedGymExercises: number;
+    deletedSwimLaps: number;
+    deletedSwimSessions: number;
+    scrubbedTombstones: number;
+  }> {
+    if (!Number.isInteger(retentionDays) || retentionDays < 1) {
+      throw new Error('retentionDays must be a positive integer.');
+    }
+
+    const eligibleCte = `
+      WITH expired AS (
+        SELECT id
+        FROM activities
+        WHERE deleted_at_utc IS NOT NULL
+          AND deleted_at_utc <= NOW() - make_interval(days => $1::INT)
+      )
+    `;
+
+    const gpsPoints = await this.execute(
+      `${eligibleCte} DELETE FROM activity_gps_points WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const routes = await this.execute(
+      `${eligibleCte} DELETE FROM activity_routes WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const trackChunks = await this.execute(
+      `${eligibleCte} DELETE FROM gps_track_chunks WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const splits = await this.execute(
+      `${eligibleCte} DELETE FROM activity_splits WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const gymExercises = await this.execute(
+      `${eligibleCte} DELETE FROM gym_session_exercises WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const swimLaps = await this.execute(
+      `${eligibleCte} DELETE FROM swim_laps WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const swimSessions = await this.execute(
+      `${eligibleCte} DELETE FROM swim_sessions WHERE activity_id IN (SELECT id FROM expired)`,
+      [retentionDays],
+      executor,
+    );
+    const scrubbed = await this.execute(
+      `UPDATE activities
+       SET title = 'Deleted activity',
+           notes = NULL,
+           gps_synced_point_count = 0,
+           payload_hash = NULL
+       WHERE deleted_at_utc IS NOT NULL
+         AND deleted_at_utc <= NOW() - make_interval(days => $1::INT)
+         AND (
+           title <> 'Deleted activity'
+           OR notes IS NOT NULL
+           OR gps_synced_point_count <> 0
+           OR payload_hash IS NOT NULL
+         )`,
+      [retentionDays],
+      executor,
+    );
+
+    return {
+      deletedGpsPoints: gpsPoints.rowCount ?? 0,
+      deletedRoutes: routes.rowCount ?? 0,
+      deletedTrackChunks: trackChunks.rowCount ?? 0,
+      deletedSplits: splits.rowCount ?? 0,
+      deletedGymExercises: gymExercises.rowCount ?? 0,
+      deletedSwimLaps: swimLaps.rowCount ?? 0,
+      deletedSwimSessions: swimSessions.rowCount ?? 0,
+      scrubbedTombstones: scrubbed.rowCount ?? 0,
+    };
+  }
 }
