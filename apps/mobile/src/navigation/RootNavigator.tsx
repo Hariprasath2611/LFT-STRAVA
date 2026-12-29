@@ -27,6 +27,8 @@ import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { NotificationsScreen } from '../features/notifications/screens/NotificationsScreen';
 import { EditProfileScreen } from '../features/profile/screens/EditProfileScreen';
 import { ProfileScreen } from '../features/profile/screens/ProfileScreen';
+import { ChangePasswordScreen } from '../features/settings/screens/ChangePasswordScreen';
+import { DeleteAccountScreen } from '../features/settings/screens/DeleteAccountScreen';
 import { PrivacyScreen } from '../features/settings/screens/PrivacyScreen';
 import { SettingsScreen } from '../features/settings/screens/SettingsScreen';
 import { colors, radii, spacing, typography } from '../theme/tokens';
@@ -191,10 +193,22 @@ export function RootNavigator(): React.JSX.Element {
             {({ navigation }) => (
               <SettingsScreen
                 onBack={() => navigation.goBack()}
+                onOpenChangePassword={() => navigation.navigate('ChangePassword')}
+                onOpenDeleteAccount={() => navigation.navigate('DeleteAccount')}
                 onOpenEditProfile={() => navigation.navigate('EditProfile')}
                 onOpenNotifications={() => navigation.navigate('Notifications')}
                 onOpenPrivacy={() => navigation.navigate('Privacy')}
               />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="ChangePassword">
+            {({ navigation }) => (
+              <ChangePasswordScreen onBack={() => navigation.goBack()} />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="DeleteAccount">
+            {({ navigation }) => (
+              <DeleteAccountScreen onBack={() => navigation.goBack()} />
             )}
           </AppStack.Screen>
           <AppStack.Screen name="Goals">

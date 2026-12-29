@@ -15,6 +15,8 @@ export type AppStackParamList = {
   SwimmingSetup: undefined;
   SwimmingSession: undefined;
   Settings: undefined;
+  ChangePassword: undefined;
+  DeleteAccount: undefined;
   Goals: undefined;
   Notifications: undefined;
   Privacy: undefined;
