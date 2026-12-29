@@ -384,4 +384,79 @@ export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         ON sync_queue (user_id, entity_id, created_at_utc);
     `,
   },
+  {
+    version: 7,
+    name: '007_conflict_resolution_storage',
+    // Purely additive migration (v1-v6 untouched; zero table rebuilds).
+    // Adds base server snapshot/sync timestamp/deletion source on local_activities,
+    // per-user sync_metadata for future delta cursors, and durable activity_conflicts.
+    upSql: `
+      ALTER TABLE local_activities
+        ADD COLUMN base_server_snapshot_json TEXT;
+
+      ALTER TABLE local_activities
+        ADD COLUMN last_synced_at_utc TEXT;
+
+      ALTER TABLE local_activities
+        ADD COLUMN deleted_source TEXT
+        CHECK (deleted_source IS NULL OR deleted_source IN ('local', 'remote'));
+
+      CREATE TABLE IF NOT EXISTS sync_metadata (
+        user_id        TEXT NOT NULL,
+        meta_key       TEXT NOT NULL CHECK (length(trim(meta_key)) BETWEEN 1 AND 120),
+        meta_value     TEXT NOT NULL,
+        updated_at_utc TEXT NOT NULL,
+        PRIMARY KEY (user_id, meta_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS activity_conflicts (
+        id                      TEXT PRIMARY KEY NOT NULL,
+        user_id                 TEXT NOT NULL,
+        activity_id             TEXT NOT NULL REFERENCES local_activities(id) ON DELETE RESTRICT,
+        op_uuid                 TEXT,
+        conflict_type           TEXT NOT NULL CHECK (conflict_type IN (
+                                  'version_conflict',
+                                  'activity_deleted',
+                                  'idempotency_conflict',
+                                  'concurrent_update',
+                                  'remote_deletion_with_local_changes'
+                                )),
+        status                  TEXT NOT NULL DEFAULT 'open'
+                                CHECK (status IN ('open', 'resolving', 'resolved', 'dismissed')),
+        base_snapshot_json      TEXT,
+        local_snapshot_json     TEXT NOT NULL,
+        server_snapshot_json    TEXT,
+        conflicting_fields_json TEXT NOT NULL DEFAULT '[]',
+        proposed_merge_json     TEXT,
+        resolution_action       TEXT CHECK (
+                                  resolution_action IS NULL OR resolution_action IN (
+                                    'keep_local',
+                                    'use_server',
+                                    'merge_fields',
+                                    'delete_anyway',
+                                    'remove_local',
+                                    'save_as_new'
+                                  )
+                                ),
+        created_at_utc          TEXT NOT NULL,
+        updated_at_utc          TEXT NOT NULL,
+        resolved_at_utc         TEXT,
+        expires_at_utc          TEXT
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_activity_conflicts_open_activity
+        ON activity_conflicts (user_id, activity_id)
+        WHERE status IN ('open', 'resolving');
+
+      CREATE INDEX IF NOT EXISTS ix_activity_conflicts_user_status
+        ON activity_conflicts (user_id, status, created_at_utc DESC);
+
+      CREATE INDEX IF NOT EXISTS ix_activity_conflicts_user_activity
+        ON activity_conflicts (user_id, activity_id, status);
+
+      CREATE INDEX IF NOT EXISTS ix_activity_conflicts_expiry
+        ON activity_conflicts (status, expires_at_utc)
+        WHERE expires_at_utc IS NOT NULL;
+    `,
+  },
 ];
