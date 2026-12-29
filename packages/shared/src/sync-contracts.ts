@@ -14,6 +14,7 @@ export const SYNC_QUEUE_STATES = [
   'synced',
   'failed',
   'conflict',
+  'cancelled',
 ] as const;
 export type SyncQueueState = (typeof SYNC_QUEUE_STATES)[number];
 
@@ -28,6 +29,9 @@ export const SYNC_ERROR_CATEGORIES = [
   'rate_limited',
   'server_unavailable',
   'invalid_payload',
+  'version_conflict',
+  'activity_deleted',
+  'tombstone_confirmed',
   'idempotency_conflict',
   'permanent_validation',
 ] as const;
@@ -107,6 +111,37 @@ export interface DeleteActivityResponse {
   serverVersion: number;
   deletedAtUtc: string;
   deduplicated: boolean;
+}
+
+export interface VersionConflictErrorData {
+  currentVersion: number;
+  serverActivity?: CanonicalActivityResponse;
+}
+
+export interface ActivityDeletedErrorData {
+  deletedAtUtc: string;
+  serverVersion?: number;
+}
+
+export type SyncServerSnapshot = CanonicalActivityResponse | ActivityDeletedErrorData;
+
+/**
+ * Queued payload for mobile `update` sync operations.
+ * Distinguishes omitted `notes` (unchanged) from explicit `notes: null` (clear notes).
+ */
+export interface SyncUpdateQueuePayload {
+  title?: string;
+  notes?: string | null;
+  visibility?: ActivityVisibility;
+  expectedServerVersion?: number | null;
+}
+
+/**
+ * Queued payload for mobile `delete` sync operations.
+ */
+export interface SyncDeleteQueuePayload {
+  serverId?: string | null;
+  expectedServerVersion?: number | null;
 }
 
 export interface SyncActivityEnvelopeRequest {
