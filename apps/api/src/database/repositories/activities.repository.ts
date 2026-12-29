@@ -11,6 +11,7 @@ export interface ActivityRecord {
   sport_type: ActivityType;
   engine_type: TrackingEngineType;
   title: string;
+  notes: string | null;
   started_at_utc: Date;
   ended_at_utc: Date;
   local_timezone: string;
@@ -22,6 +23,21 @@ export interface ActivityRecord {
   processing_status: 'uploading' | 'processing' | 'ready' | 'soft_flagged';
   version: number;
   deleted_at_utc: Date | null;
+  updated_at: Date;
+}
+
+export interface ActivityCursorPosition {
+  mode: 'started' | 'updated';
+  ts: string;
+  id: string;
+}
+
+export interface ListActivitiesRepoParams {
+  limit: number;
+  sportType?: ActivityType;
+  updatedSinceUtc?: string;
+  includeDeleted?: boolean;
+  cursor?: ActivityCursorPosition;
 }
 
 export interface CreateActivityInput {
@@ -133,11 +149,70 @@ export class ActivitiesRepository extends BaseRepository {
     return res.rows[0] ?? null;
   }
 
+  async listPaginated(
+    userId: string,
+    params: ListActivitiesRepoParams,
+    executor?: QueryExecutor,
+  ): Promise<ActivityRecord[]> {
+    const conditions: string[] = ['user_id = $1'];
+    const values: unknown[] = [userId];
+    let idx = 2;
+
+    if (!params.includeDeleted) {
+      conditions.push('deleted_at_utc IS NULL');
+    }
+
+    if (params.sportType) {
+      conditions.push(`sport_type = $${idx}`);
+      values.push(params.sportType);
+      idx += 1;
+    }
+
+    const isDelta = Boolean(params.updatedSinceUtc);
+    if (params.updatedSinceUtc) {
+      conditions.push(`updated_at >= $${idx}::TIMESTAMPTZ`);
+      values.push(params.updatedSinceUtc);
+      idx += 1;
+    }
+
+    if (params.cursor) {
+      if (isDelta) {
+        // Ascending deterministic keyset cursor for delta sync (zero skipped boundary rows).
+        conditions.push(
+          `(updated_at > $${idx}::TIMESTAMPTZ OR (updated_at = $${idx}::TIMESTAMPTZ AND id > $${idx + 1}::UUID))`,
+        );
+      } else {
+        // Descending deterministic keyset cursor for chronological history.
+        conditions.push(
+          `(started_at_utc < $${idx}::TIMESTAMPTZ OR (started_at_utc = $${idx}::TIMESTAMPTZ AND id < $${idx + 1}::UUID))`,
+        );
+      }
+      values.push(params.cursor.ts, params.cursor.id);
+      idx += 2;
+    }
+
+    const orderBy = isDelta
+      ? 'ORDER BY updated_at ASC, id ASC'
+      : 'ORDER BY started_at_utc DESC, id DESC';
+
+    values.push(params.limit + 1);
+    const res = await this.execute<ActivityRecord>(
+      `SELECT *
+       FROM activities
+       WHERE ${conditions.join(' AND ')}
+       ${orderBy}
+       LIMIT $${idx}`,
+      values,
+      executor,
+    );
+    return res.rows;
+  }
+
   async updateWithVersionCheck(
     userId: string,
     activityId: string,
     expectedVersion: number,
-    patch: { title?: string; visibility?: ActivityVisibility },
+    patch: { title?: string; notes?: string | null; visibility?: ActivityVisibility },
     executor?: QueryExecutor,
   ): Promise<
     | { status: 'updated'; activity: ActivityRecord }
@@ -151,14 +226,30 @@ export class ActivitiesRepository extends BaseRepository {
     if (current.version !== expectedVersion) {
       return { status: 'conflict', currentVersion: current.version };
     }
+
+    const setClauses: string[] = ['version = version + 1'];
+    const values: unknown[] = [activityId, userId, expectedVersion];
+
+    if (patch.title !== undefined) {
+      values.push(patch.title);
+      setClauses.push(`title = $${values.length}`);
+    }
+    if (patch.notes !== undefined) {
+      // Distinguishes undefined (leave untouched) from null (explicitly clear notes).
+      values.push(patch.notes);
+      setClauses.push(`notes = $${values.length}`);
+    }
+    if (patch.visibility !== undefined) {
+      values.push(patch.visibility);
+      setClauses.push(`visibility = $${values.length}`);
+    }
+
     const res = await this.execute<ActivityRecord>(
       `UPDATE activities
-       SET title = COALESCE($4, title),
-           visibility = COALESCE($5, visibility),
-           version = version + 1
+       SET ${setClauses.join(', ')}
        WHERE id = $1 AND user_id = $2 AND version = $3 AND deleted_at_utc IS NULL
        RETURNING *`,
-      [activityId, userId, expectedVersion, patch.title ?? null, patch.visibility ?? null],
+      values,
       executor,
     );
     if (!res.rows[0]) {
