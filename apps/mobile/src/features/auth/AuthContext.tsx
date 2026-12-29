@@ -26,6 +26,7 @@ import {
 } from '../../services/auth/firebaseOAuthAdapters';
 import { defaultIdentityMappingStore, validateBackendIdentityResponse, type IdentityMappingStore, type IdentityResolutionStatus, type VerifiedIdentityMapping } from '../../services/auth/identityMappingStore';
 import { executeAccountDeletion } from '../../services/auth/accountDeletion';
+import { executeLogoutSequence } from '../../services/auth/accountSafety';
 import { createNitroGoogleOAuthAdapter } from '../../services/auth/nitroGoogleOAuthAdapter';
 import { purgeUserLocalData } from '../../services/storage/localAccountCleanup';
 import { openLocalDatabase } from '../../services/storage/sqlite';
@@ -52,6 +53,8 @@ export interface AuthContextValue {
   loginWithOAuth: (provider: OAuthProvider) => Promise<void>;
   linkOAuthAccount: (provider: OAuthProvider) => Promise<void>;
   forgotPassword: (email: string) => Promise<string>;
+  hasPasswordProvider: boolean;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   resendVerificationEmail: () => Promise<string>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
@@ -379,6 +382,25 @@ export function AuthProvider({
     [authService],
   );
 
+  const deleteInFlightRef = useRef(false);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<void> => {
+      setIsBusy(true);
+      setError(null);
+      try {
+        await authService.changePassword(currentPassword, newPassword);
+      } catch (err) {
+        const msg = toUserMessage(err);
+        setError(msg);
+        throw err;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [authService],
+  );
+
   const resendVerificationEmail = useCallback(async (): Promise<string> => {
     setIsBusy(true);
     setError(null);
@@ -393,16 +415,26 @@ export function AuthProvider({
     }
   }, [authService]);
 
+function resolveNativeGoogleSignOut(
+  adapter: FirebaseMobileOAuthAdapter,
+): (() => Promise<void>) | undefined {
+  const candidate = adapter as { signOutNative?: unknown };
+  if (typeof candidate.signOutNative === 'function') {
+    const fn = candidate.signOutNative as () => Promise<void>;
+    return () => fn.call(adapter);
+  }
+  return undefined;
+}
+
   const logout = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
-      // Revoke server-side refresh tokens when online; never delete local SQLite activities.
-      await apiClientRef.current!.logout().catch(() => undefined);
-      await identityStore.clear().catch(() => undefined);
-      await authService.logout();
-      if ('signOutNative' in resolvedGoogleAdapter && typeof resolvedGoogleAdapter.signOutNative === 'function') {
-        await resolvedGoogleAdapter.signOutNative().catch(() => undefined);
-      }
+      await executeLogoutSequence({
+        revokeServerSession: () => apiClientRef.current!.logout(),
+        clearIdentityMapping: () => identityStore.clear(),
+        signOutFirebase: () => authService.logout(),
+        signOutNativeGoogle: resolveNativeGoogleSignOut(resolvedGoogleAdapter),
+      });
     } finally {
       setUser(null);
       setInternalUserId(null);
@@ -418,9 +450,12 @@ export function AuthProvider({
   const logoutAll = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
-      await apiClientRef.current!.logoutAll().catch(() => undefined);
-      await identityStore.clear().catch(() => undefined);
-      await authService.logout();
+      await executeLogoutSequence({
+        revokeServerSession: () => apiClientRef.current!.logoutAll(),
+        clearIdentityMapping: () => identityStore.clear(),
+        signOutFirebase: () => authService.logout(),
+        signOutNativeGoogle: resolveNativeGoogleSignOut(resolvedGoogleAdapter),
+      });
     } finally {
       setUser(null);
       setInternalUserId(null);
@@ -431,11 +466,16 @@ export function AuthProvider({
       setStatus('unauthenticated');
       setIsBusy(false);
     }
-  }, [authService, identityStore]);
+  }, [authService, identityStore, resolvedGoogleAdapter]);
 
   const deleteAccount = useCallback(async (): Promise<void> => {
+    if (deleteInFlightRef.current) {
+      return;
+    }
+    deleteInFlightRef.current = true;
     setIsBusy(true);
     try {
+      const signOutNative = resolveNativeGoogleSignOut(resolvedGoogleAdapter);
       await executeAccountDeletion({
         internalUserId,
         deleteServerAccount: () => apiClientRef.current!.deleteAccount(),
@@ -452,7 +492,12 @@ export function AuthProvider({
           }
         },
         clearIdentityMapping: () => identityStore.clear(),
-        logoutAuthSession: () => authService.logout(),
+        logoutAuthSession: async () => {
+          await authService.logout();
+          if (signOutNative) {
+            await signOutNative().catch(() => undefined);
+          }
+        },
       });
       setUser(null);
       setInternalUserId(null);
@@ -465,9 +510,17 @@ export function AuthProvider({
       setError(toUserMessage(err));
       throw err;
     } finally {
+      deleteInFlightRef.current = false;
       setIsBusy(false);
     }
-  }, [authService, identityStore, internalUserId, onAccountDeleted]);
+  }, [authService, identityStore, internalUserId, onAccountDeleted, resolvedGoogleAdapter]);
+
+  const hasPasswordProvider = useMemo(() => {
+    if (!user) {
+      return false;
+    }
+    return authService.hasPasswordProvider();
+  }, [authService, user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -490,12 +543,15 @@ export function AuthProvider({
       loginWithOAuth,
       linkOAuthAccount,
       forgotPassword,
+      hasPasswordProvider,
+      changePassword,
       resendVerificationEmail,
       logout,
       logoutAll,
       deleteAccount,
     }),
     [
+      changePassword,
       clearError,
       deleteAccount,
       error,
@@ -503,6 +559,7 @@ export function AuthProvider({
       forgotPassword,
       getApiClient,
       getIdToken,
+      hasPasswordProvider,
       identityError,
       identityStatus,
       internalUserId,

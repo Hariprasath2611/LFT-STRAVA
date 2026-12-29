@@ -1,16 +1,19 @@
 import {
   createUserWithEmailAndPassword,
   deleteUser,
+  EmailAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
   OAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
@@ -24,6 +27,7 @@ export interface FirebaseAuthUserSnapshot {
   email: string | null;
   displayName: string | null;
   emailVerified: boolean;
+  providerIds?: readonly string[];
 }
 
 export interface FirebaseAuthService extends FirebaseTokenProvider {
@@ -43,6 +47,8 @@ export interface FirebaseAuthService extends FirebaseTokenProvider {
     credential: FirebaseOAuthCredentialInput,
   ): Promise<FirebaseAuthUserSnapshot>;
   sendPasswordReset(email: string): Promise<void>;
+  hasPasswordProvider(): boolean;
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
   sendVerificationEmail(): Promise<void>;
   reloadCurrentUser(): Promise<FirebaseAuthUserSnapshot | null>;
   logout(): Promise<void>;
@@ -56,6 +62,11 @@ function toSnapshot(user: User | null): FirebaseAuthUserSnapshot | null {
     email: user.email,
     displayName: user.displayName,
     emailVerified: user.emailVerified,
+    providerIds: Array.isArray(user.providerData)
+      ? user.providerData
+          .map((p) => p?.providerId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [],
   };
 }
 
@@ -189,6 +200,56 @@ export function createFirebaseAuthService(): FirebaseAuthService {
       const auth = requireAuth();
       try {
         await sendPasswordResetEmail(auth, email.trim());
+      } catch (err) {
+        throw mapFirebaseAuthError(err);
+      }
+    },
+
+    hasPasswordProvider(): boolean {
+      const instance = getFirebaseAppAndAuth();
+      const user = instance?.auth.currentUser;
+      if (!user || !Array.isArray(user.providerData)) {
+        return false;
+      }
+      return user.providerData.some((p) => p?.providerId === 'password');
+    },
+
+    async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+      const auth = requireAuth();
+      const user = auth.currentUser;
+      if (!user) {
+        throw new FirebaseAuthServiceError(
+          'REQUIRES_RECENT_LOGIN',
+          'Your session has expired. Please sign in again before changing your password.',
+        );
+      }
+      const hasPassword =
+        Array.isArray(user.providerData) &&
+        user.providerData.some((p) => p?.providerId === 'password');
+      if (!hasPassword || !user.email) {
+        throw new FirebaseAuthServiceError(
+          'PASSWORD_PROVIDER_UNAVAILABLE',
+          'Your account uses a social sign-in provider. Manage your password through that provider.',
+        );
+      }
+
+      // Never log or persist passwords.
+      try {
+        const credential = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, credential);
+      } catch (err) {
+        const mapped = mapFirebaseAuthError(err);
+        if (mapped.code === 'INVALID_CREDENTIALS') {
+          throw new FirebaseAuthServiceError(
+            'INVALID_CREDENTIALS',
+            'Your current password is incorrect.',
+          );
+        }
+        throw mapped;
+      }
+
+      try {
+        await updatePassword(user, newPassword);
       } catch (err) {
         throw mapFirebaseAuthError(err);
       }
