@@ -17,6 +17,10 @@ import {
   typography,
 } from '../../../theme/tokens';
 import { useActivityData } from '../../activity/ActivityDataContext';
+import {
+  countUnresolvedConflicts,
+  formatConflictCountLabel,
+} from '../../activity/conflictPresentation';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 
@@ -31,6 +35,7 @@ export interface HomeScreenProps {
   onOpenActivityHistory: () => void;
   onOpenGoals: () => void;
   onOpenChallenges: () => void;
+  onOpenConflicts?: () => void;
 }
 
 function getGreeting(): string {
@@ -90,15 +95,18 @@ export function HomeScreen({
   onOpenActivityHistory,
   onOpenGoals,
   onOpenChallenges,
+  onOpenConflicts,
 }: HomeScreenProps): React.JSX.Element {
   const { user, error } = useAuth();
-  const { activities, syncSummary, refresh } = useActivityData();
+  const { activities, openConflicts, syncSummary, refresh } = useActivityData();
   const { distanceUnit, reduceMotion } = useAppPreferences();
   const [refreshing, setRefreshing] = useState(false);
 
   const firstName = user?.displayName?.split(/\s+/)[0] || 'Athlete';
   const showOfflineBanner = Boolean(error && error.toLowerCase().includes('offline'));
   const completedActivities = activities.filter((a) => a.status === 'completed');
+  const unresolvedConflictCount = countUnresolvedConflicts(openConflicts);
+  const ordinaryPendingCount = Math.max(0, syncSummary.totalUnsynced - syncSummary.conflict);
 
   function handleRefresh(): void {
     setRefreshing(true);
@@ -226,10 +234,28 @@ export function HomeScreen({
             subtitle={
               activities.length === 0
                 ? 'No workouts logged yet'
-                : `${activities.length} saved${syncSummary.totalUnsynced > 0 ? ` · ${syncSummary.totalUnsynced} pending sync` : ''}`
+                : `${activities.length} saved${
+                    unresolvedConflictCount > 0
+                      ? ` · ${formatConflictCountLabel(unresolvedConflictCount)}`
+                      : ordinaryPendingCount > 0
+                        ? ` · ${ordinaryPendingCount} pending sync`
+                        : ''
+                  }`
             }
             title="Recent activities"
           />
+          {unresolvedConflictCount > 0 && onOpenConflicts ? (
+            <>
+              <View style={styles.rowDivider} />
+              <OverviewRow
+                accessibilityLabel="Review sync conflicts"
+                icon="alert"
+                onPress={onOpenConflicts}
+                subtitle="Tap to compare and resolve"
+                title={formatConflictCountLabel(unresolvedConflictCount)}
+              />
+            </>
+          ) : null}
           <View style={styles.rowDivider} />
           <OverviewRow
             accessibilityLabel="Challenges"
