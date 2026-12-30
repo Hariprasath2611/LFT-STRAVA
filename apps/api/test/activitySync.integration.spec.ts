@@ -18,6 +18,7 @@ import { AppLoggerService } from '../src/logger/app-logger.service';
 import { ActivitySyncRepository } from '../src/modules/activities/repositories/activity-sync.repository';
 import { SyncIdempotencyRepository } from '../src/modules/activities/repositories/sync-idempotency.repository';
 import { ActivitySyncService } from '../src/modules/activities/services/activity-sync.service';
+import { RouteMaskingService } from '../src/modules/privacy/route-masking.service';
 
 function loadDatabaseUrl(): string {
   if (process.env.DATABASE_URL) {
@@ -96,6 +97,8 @@ describe('Live PostgreSQL/PostGIS activity sync integration tests', () => {
       new AppLoggerService(),
       activitiesRepo,
       idempotencyRepo,
+      usersRepo,
+      new RouteMaskingService(db, new AppLoggerService()),
     );
   });
 

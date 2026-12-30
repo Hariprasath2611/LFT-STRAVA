@@ -12,7 +12,9 @@ import type {
   ActivitiesRepository,
   ActivityRecord,
 } from '../src/database/repositories/activities.repository';
+import type { UsersRepository } from '../src/database/repositories/users.repository';
 import type { AppLoggerService } from '../src/logger/app-logger.service';
+import type { RouteMaskingService } from '../src/modules/privacy/route-masking.service';
 import {
   DeleteActivityQueryDto,
   ListActivitiesQueryDto,
@@ -117,6 +119,8 @@ function makeMockService(options: {
     logger,
     activitiesRepo,
     idempotencyRepo,
+    { getPrivacySettings: jest.fn().mockResolvedValue(null) } as unknown as UsersRepository,
+    { recomputeMaskedRouteForActivity: jest.fn().mockResolvedValue({ status: 'masked', maskRadiusAppliedM: 500 }) } as unknown as RouteMaskingService,
   );
 
   return { service, activitiesRepo, idempotencyRepo, markCompleted, reserveOrFetch, loggerInfo };
@@ -508,6 +512,8 @@ describe('ActivitySync unit validation & idempotency hashing', () => {
       logger,
       activitiesRepo,
       idempotencyRepo,
+      { getPrivacySettings: jest.fn().mockResolvedValue(null) } as unknown as UsersRepository,
+      { recomputeMaskedRouteForActivity: jest.fn().mockResolvedValue({ status: 'masked', maskRadiusAppliedM: 500 }) } as unknown as RouteMaskingService,
     );
 
     await expect(
@@ -586,6 +592,8 @@ describe('ActivitySync unit validation & idempotency hashing', () => {
       { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as AppLoggerService,
       {} as ActivitiesRepository,
       {} as SyncIdempotencyRepository,
+      { getPrivacySettings: jest.fn().mockResolvedValue(null) } as unknown as UsersRepository,
+      { recomputeMaskedRouteForActivity: jest.fn().mockResolvedValue({ status: 'masked', maskRadiusAppliedM: 500 }) } as unknown as RouteMaskingService,
     );
 
     const gps = await service.getActivityDetails(gpsRow.user_id, gpsRow.id);
