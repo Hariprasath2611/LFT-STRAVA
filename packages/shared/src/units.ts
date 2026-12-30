@@ -6,7 +6,7 @@
 export const METERS_PER_KM = 1000;
 export const METERS_PER_MILE = 1609.344;
 export const FEET_PER_METER = 3.28084;
-export const LBS_PER_KG = 2.2046226218;
+export const LBS_PER_KG = 2.20462262185;
 
 export type DistanceUnit = 'km' | 'mi';
 export type ElevationUnit = 'm' | 'ft';
