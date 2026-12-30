@@ -1,7 +1,7 @@
 # LFT-STRAVA — Milestone 11, Phase 11.4
 ## Privacy API & Server-Side Route Masking — Completion Report
 
-> **Status:** **PARTIAL (Build, Typecheck, Lint & All 213 Unit Tests PASS — Live PostgreSQL/PostGIS Integration Verification Pending Docker Desktop)**  
+> **Status:** **PASS — Automated & Live PostgreSQL/PostGIS Integration Verified (Physical-Device QA Pending)**  
 > **Branch:** `main` (local commits only; **not pushed**)  
 > **Scope Basis:** [PHASE_11_0_IMPLEMENTATION_READINESS.md](file:///d:/WORK/LFT-STRAVA/planning/milestone-11/PHASE_11_0_IMPLEMENTATION_READINESS.md), `CONF-13`, `FR-PRIV-02`, `FR-PRIV-03`, `FR-DET-03` — **zero Phase 11.5+ features started**.
 
@@ -166,18 +166,53 @@ Implemented in [privacy-access.policy.ts](file:///d:/WORK/LFT-STRAVA/apps/api/sr
 
 ## 13. Live PostgreSQL + PostGIS Integration Test Results
 
-- `pnpm --filter @lft-strava/api test:integration`: **BLOCKED / FAILED TO CONNECT (exit code `1`)**
-- Exact blocker: `connect ECONNREFUSED 127.0.0.1:5433` — Docker Desktop engine pipe (`//./pipe/dockerDesktopLinuxEngine`) was not running after session restart, and starting Docker Desktop from the non-interactive tool shell did not bring up the Linux engine daemon.
-- Once Docker Desktop is started, run:
-  ```powershell
-  docker compose --env-file infrastructure/local/.env -f infrastructure/local/docker-compose.yml up -d
-  pnpm --filter @lft-strava/api test:integration
-  ```
-- Tests queued in [privacy.integration.spec.ts](file:///d:/WORK/LFT-STRAVA/apps/api/test/privacy.integration.spec.ts):
-  1. Defaults, partial updates, concurrent partial updates, cross-user isolation.
-  2. Real PostGIS trimming at `200 m`, `500 m`, `1 km`, SRID `4326`, `raw_geom` preservation, short-route (`800 m <= 2 * 500 m`) suppression (`NULL`), fail-closed uncomputed route suppression, bounding-box non-leakage, and unmasked toggle.
-  3. `only_me`, `followers_only` (`requested` vs `accepted`), and `user_blocks` uniform `404` enforcement.
-  4. Degenerate zero-length route suppression.
+See the dedicated **`LIVE POSTGRESQL / POSTGIS INTEGRATION VERIFICATION`** section below for the verified live run (`7/7` suites, `25/25` tests, exit code `0`).
+
+---
+
+## LIVE POSTGRESQL / POSTGIS INTEGRATION VERIFICATION
+
+> **Integration Status:** **PASS** *(Physical-device QA for Phases 11.3 & 11.4 remains pending; Phase 11.4 is therefore not yet marked fully closed.)*  
+> **Verification Date:** `2026-12-30`
+
+### Environment & Service Status
+- **Docker Engine:** `29.10.2` (Docker Desktop installed at `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`; note: non-interactive subshells terminate child processes on exit, so Docker Desktop + `docker compose up -d` + `test:integration` were executed within a single session).
+- **Containers (`docker compose --env-file infrastructure/local/.env -f infrastructure/local/docker-compose.yml ps`):**
+  - `lft-strava-postgres` (`postgis/postgis:17-3.5-alpine`): **healthy** (`5433->5432/tcp`)
+  - `lft-strava-redis` (`redis:7.4-alpine`): **healthy** (`6379->6379/tcp`)
+- **PostgreSQL Version:** `PostgreSQL 17.11 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit`
+- **PostGIS Version:** `POSTGIS="3.5.7 0" [EXTENSION] PGSQL="170" GEOS="3.14.1-CAPI-1.20.5" PROJ="9.8.1"`
+- **Migration State (`pnpm db:status`):** `001`–`007` applied, `pending: []` (zero new PostgreSQL migrations required).
+
+### Integration Command & Totals
+- **Command:** `pnpm --filter @lft-strava/api test:integration`
+- **Exit Code:** `0`
+- **Duration:** `6.169 s`
+- **Suites:** `7 passed, 7 total`
+- **Tests:** `25 passed, 25 total`
+- **Failed / Skipped:** `0 failed, 0 skipped`
+
+| Suite | Status |
+|---|---|
+| `test/privacy.integration.spec.ts` | **PASS** |
+| `test/activitySync.integration.spec.ts` | **PASS** |
+| `test/firebaseAuth.integration.spec.ts` | **PASS** |
+| `test/auth.integration.spec.ts` | **PASS** |
+| `test/preferences.integration.spec.ts` | **PASS** |
+| `test/profiles.integration.spec.ts` | **PASS** |
+| `test/database.integration.spec.ts` | **PASS** |
+
+### Specific Phase 11.4 Verification Confirmed Against Live PostgreSQL 17.11 + PostGIS 3.5.7
+- **Privacy API (`privacy_settings`):** Default initialization (`followers_only`, `hideRouteStartEnd: true`, `maskRadiusM: 500`, `showOnLeaderboards: true`, `publicProfile: false`), partial updates preserving omitted fields, concurrent partial updates, and strict cross-user isolation.
+- **PostGIS Route Masking (`activity_routes`):** Geodesic `ST_Length(raw_geom::geography)` + `ST_LineSubstring` trimming at `200 m`, `500 m`, and `1 km` (`3000 m` route → `2600 m`, `2000 m`, `1000 m` masked), SRID `4326` preserved, `raw_geom` untouched at `3000 m`, short-route suppression (`800 m <= 2 * 500 m` → `masked_geom = NULL`), degenerate zero-length route suppression, and retroactive recomputation on `PATCH`.
+- **Route Authorization & Non-Leakage (`PrivacyAccessPolicy`):** Owner receives unmasked route; `only_me`, pending `followers_only` (`status = 'requested'`), stranger, and blocked (`user_blocks`) receive uniform `404`; accepted follower receives masked route with bounding box strictly inside owner's raw bbox; missing `privacy_settings` row and uncomputed `masked_geom` both fail closed (`geometry: null`, `boundingBox: null`, `routeSuppressed: true`); disabling `hideRouteStartEnd` clears `masked_geom` and allows authorized viewer unmasked route.
+- **GPS Ingestion Regression:** `activitySync.integration.spec.ts` passed with required `UsersRepository` + `RouteMaskingService` wired into `ActivitySyncService`.
+- **Note on earlier `psql` role check:** Initial `psql -U postgres` failed with `role "postgres" does not exist` because the local container uses `POSTGRES_USER=lft_strava` / `POSTGRES_DB=lft_strava_dev` (confirmed via `infrastructure/local/.env.example`); re-running with the configured role succeeded cleanly. No credentials are recorded here.
+
+### Remaining Blockers / Open Items
+- **Automated / Live DB Blockers:** **None.**
+- **Manual / Pending Items:** Physical-device QA on Samsung Galaxy A35 (`RZCXA031K1X`) for Phase 11.3 and Phase 11.4, plus loop/near-home re-entry masking product decision (Section 17).
+- **HTTP-level E2E note:** Integration tests exercise `PrivacyService`, `RouteMaskingService`, `PrivacyAccessPolicy`, and `ActivitySyncService` directly against live PostgreSQL/PostGIS; `JwtAuthGuard` enforcement is covered by existing auth/unit tests rather than a separate live HTTP supertest harness.
 
 ---
 
@@ -193,7 +228,7 @@ Implemented in [privacy-access.policy.ts](file:///d:/WORK/LFT-STRAVA/apps/api/sr
 
 ## 15. Remaining Limitations
 
-- Live PostgreSQL + PostGIS integration verification is **pending Docker Desktop startup**.
+- Live PostgreSQL + PostGIS integration verification: **PASS** (`7/7` suites, `25/25` tests, exit `0`).
 - Loop/out-and-back spatial-radius trimming beyond geodesic path trimming (`ST_LineSubstring`): current implementation matches `PHASE_11_0_IMPLEMENTATION_READINESS.md` (`ST_Length`/`ST_LineSubstring` along geodesic path length). See Section 17.
 - Physical-device QA pending for both Phase 11.3 and Phase 11.4.
 - `ActivityDetailScreen` on mobile currently uses local SQLite data for the owner's own activities (no live map SDK in v1.0). Non-owner route viewing via `GET /api/v1/activities/:activityId/route` is ready for social/feed phases.
@@ -215,4 +250,4 @@ Implemented in [privacy-access.policy.ts](file:///d:/WORK/LFT-STRAVA/apps/api/sr
 - **Loop / near-home re-entry masking:** Currently trims `maskRadiusM` strictly along geodesic path length from both start and end (`ST_LineSubstring`, matching `PHASE_11_0_IMPLEMENTATION_READINESS.md`). Confirm before social/feed launch whether future iterations should additionally drop any intermediate point entering a circular `maskRadiusM` zone around the start/end coordinates.
 - **Per-activity route masking override:** Not part of the current `activities` or `privacy_settings` schema; global user settings govern all outdoor routes.
 
-**Stopping after Phase 11.4 as instructed. Once Docker Desktop is running, re-run `pnpm --filter @lft-strava/api test:integration` to complete live PostGIS verification before approving Phase 11.5.**
+**Stopping after Phase 11.4 live verification as instructed. Phase 11.4 physical-device QA remains pending — do not start Phase 11.5 without explicit approval.**
