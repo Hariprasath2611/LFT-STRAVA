@@ -60,6 +60,17 @@ export interface ProfileLifetimeStatsRow {
   gym_sessions: number;
   swimming_distance_meters: number;
 }
+export interface UserPreferencesRecord {
+  user_id: string;
+  distance_unit: DistanceUnit;
+  elevation_unit: ElevationUnit;
+  gym_mass_unit: MassUnit;
+  reduce_motion: boolean;
+  notifications_enabled: boolean;
+  timezone: string;
+  updated_at: Date;
+}
+
 export interface PrivacySettingsRecord {
   user_id: string;
   default_visibility: ActivityVisibility;
@@ -89,6 +100,8 @@ export interface UpsertPreferencesInput {
   distanceUnit?: DistanceUnit;
   elevationUnit?: ElevationUnit;
   gymMassUnit?: MassUnit;
+  reduceMotion?: boolean;
+  notificationsEnabled?: boolean;
   timezone?: string;
 }
 
@@ -147,24 +160,81 @@ export class UsersRepository extends BaseRepository {
     return res.rows[0]!;
   }
 
-  async upsertPreferences(input: UpsertPreferencesInput, executor?: QueryExecutor): Promise<void> {
-    await this.execute(
-      `INSERT INTO user_preferences (user_id, distance_unit, elevation_unit, gym_mass_unit, timezone)
-       VALUES ($1, $2, $3, $4, $5)
+  async getPreferences(
+    userId: string,
+    executor?: QueryExecutor,
+  ): Promise<UserPreferencesRecord | null> {
+    const res = await this.execute<UserPreferencesRecord>(
+      `SELECT user_id, distance_unit, elevation_unit, gym_mass_unit,
+              reduce_motion, notifications_enabled, timezone, updated_at
+       FROM user_preferences
+       WHERE user_id = $1`,
+      [userId],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async getOrCreateDefaultPreferences(
+    userId: string,
+    executor?: QueryExecutor,
+  ): Promise<UserPreferencesRecord> {
+    const res = await this.execute<UserPreferencesRecord>(
+      `INSERT INTO user_preferences (user_id)
+       VALUES ($1)
+       ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+       RETURNING user_id, distance_unit, elevation_unit, gym_mass_unit,
+                 reduce_motion, notifications_enabled, timezone, updated_at`,
+      [userId],
+      executor,
+    );
+    return res.rows[0]!;
+  }
+
+  async upsertPreferences(
+    input: UpsertPreferencesInput,
+    executor?: QueryExecutor,
+  ): Promise<UserPreferencesRecord> {
+    const res = await this.execute<UserPreferencesRecord>(
+      `INSERT INTO user_preferences (
+         user_id,
+         distance_unit,
+         elevation_unit,
+         gym_mass_unit,
+         reduce_motion,
+         notifications_enabled,
+         timezone
+       )
+       VALUES (
+         $1,
+         COALESCE($2::TEXT, 'km'),
+         COALESCE($3::TEXT, 'm'),
+         COALESCE($4::TEXT, 'kg'),
+         COALESCE($5::BOOLEAN, FALSE),
+         COALESCE($6::BOOLEAN, TRUE),
+         COALESCE($7::TEXT, 'UTC')
+       )
        ON CONFLICT (user_id) DO UPDATE SET
-         distance_unit = EXCLUDED.distance_unit,
-         elevation_unit = EXCLUDED.elevation_unit,
-         gym_mass_unit = EXCLUDED.gym_mass_unit,
-         timezone = EXCLUDED.timezone`,
+         distance_unit = COALESCE($2::TEXT, user_preferences.distance_unit),
+         elevation_unit = COALESCE($3::TEXT, user_preferences.elevation_unit),
+         gym_mass_unit = COALESCE($4::TEXT, user_preferences.gym_mass_unit),
+         reduce_motion = COALESCE($5::BOOLEAN, user_preferences.reduce_motion),
+         notifications_enabled = COALESCE($6::BOOLEAN, user_preferences.notifications_enabled),
+         timezone = COALESCE($7::TEXT, user_preferences.timezone)
+       RETURNING user_id, distance_unit, elevation_unit, gym_mass_unit,
+                 reduce_motion, notifications_enabled, timezone, updated_at`,
       [
         input.userId,
-        input.distanceUnit ?? 'km',
-        input.elevationUnit ?? 'm',
-        input.gymMassUnit ?? 'kg',
-        input.timezone ?? 'UTC',
+        input.distanceUnit ?? null,
+        input.elevationUnit ?? null,
+        input.gymMassUnit ?? null,
+        input.reduceMotion ?? null,
+        input.notificationsEnabled ?? null,
+        input.timezone ?? null,
       ],
       executor,
     );
+    return res.rows[0]!;
   }
 
   async getOrCreateDefaultPrivacy(

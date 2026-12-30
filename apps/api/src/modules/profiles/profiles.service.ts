@@ -8,15 +8,21 @@ import {
   normalizeUsername,
   validateUsernameFormat,
   type ActivityType,
+  type PreferencesResponse,
   type ProfileMeResponse,
   type UsernameAvailabilityResponse,
 } from '@lft-strava/shared';
 import { DatabaseError } from '../../database/database.errors';
 import { DatabaseService } from '../../database/database.service';
 import type { QueryExecutor } from '../../database/database.types';
-import { UsersRepository, type UserProfileMeRow } from '../../database/repositories/users.repository';
+import {
+  UsersRepository,
+  type UserPreferencesRecord,
+  type UserProfileMeRow,
+} from '../../database/repositories/users.repository';
 import { AppLoggerService } from '../../logger/app-logger.service';
 import { AuthRepository } from '../auth/repositories/auth.repository';
+import type { UpdatePreferencesDto } from './dto/preferences.dto';
 import type { UpdateProfileDto } from './dto/profile.dto';
 
 function fallbackDisplayName(email: string): string {
@@ -161,6 +167,71 @@ export class ProfilesService {
       }
       throw error;
     }
+  }
+
+  async getMyPreferences(userId: string): Promise<PreferencesResponse> {
+    const user = await this.usersRepo.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User account not found.');
+    }
+    const existing = await this.usersRepo.getPreferences(userId);
+    const row = existing ?? (await this.usersRepo.getOrCreateDefaultPreferences(userId));
+    return this.toPreferencesResponse(row);
+  }
+
+  async updateMyPreferences(
+    userId: string,
+    dto: UpdatePreferencesDto,
+  ): Promise<PreferencesResponse> {
+    if (
+      dto.distanceUnit === undefined &&
+      dto.elevationUnit === undefined &&
+      dto.gymMassUnit === undefined &&
+      dto.reduceMotion === undefined &&
+      dto.notificationsEnabled === undefined &&
+      dto.timezone === undefined
+    ) {
+      throw new BadRequestException('Provide at least one preference field to update.');
+    }
+
+    const trimmedTimezone = dto.timezone !== undefined ? dto.timezone.trim() : undefined;
+    if (trimmedTimezone !== undefined && trimmedTimezone.length === 0) {
+      throw new BadRequestException('Timezone cannot be blank.');
+    }
+
+    const updated = await this.database.withTransaction(async (client) => {
+      const user = await this.usersRepo.findById(userId, client);
+      if (!user) {
+        throw new NotFoundException('User account not found.');
+      }
+      return this.usersRepo.upsertPreferences(
+        {
+          userId,
+          distanceUnit: dto.distanceUnit,
+          elevationUnit: dto.elevationUnit,
+          gymMassUnit: dto.gymMassUnit,
+          reduceMotion: dto.reduceMotion,
+          notificationsEnabled: dto.notificationsEnabled,
+          timezone: trimmedTimezone,
+        },
+        client,
+      );
+    });
+
+    this.logger.info('Preferences updated', { userId }, 'ProfilesService');
+    return this.toPreferencesResponse(updated);
+  }
+
+  private toPreferencesResponse(row: UserPreferencesRecord): PreferencesResponse {
+    return {
+      distanceUnit: row.distance_unit,
+      elevationUnit: row.elevation_unit,
+      gymMassUnit: row.gym_mass_unit,
+      reduceMotion: Boolean(row.reduce_motion),
+      notificationsEnabled: Boolean(row.notifications_enabled),
+      timezone: row.timezone,
+      updatedAtUtc: row.updated_at.toISOString(),
+    };
   }
 
   private async loadOrInitializeProfileRow(
