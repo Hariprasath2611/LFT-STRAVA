@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -19,6 +20,7 @@ import {
 import type { Response } from 'express';
 import type {
   ActivityDetailsResponse,
+  ActivityRouteResponse,
   ActivitySyncStatusResponse,
   DeleteActivityResponse,
   ListActivitiesResponse,
@@ -30,6 +32,7 @@ import type {
 import { ActivitiesRepository, type ActivityRecord } from '../../database/repositories/activities.repository';
 import { CurrentUser, type AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PrivacyAccessPolicy } from '../privacy/privacy-access.policy';
 import {
   DeleteActivityQueryDto,
   ListActivitiesQueryDto,
@@ -53,6 +56,7 @@ export class ActivitiesController {
   constructor(
     private readonly activitiesRepository: ActivitiesRepository,
     private readonly activitySyncService: ActivitySyncService,
+    private readonly privacyAccessPolicy: PrivacyAccessPolicy,
   ) {}
 
   @Get()
@@ -144,6 +148,15 @@ export class ActivitiesController {
     @Param('activityId', new ParseUUIDPipe({ version: '4' })) activityId: string,
   ): Promise<ActivitySyncStatusResponse> {
     return this.activitySyncService.getActivitySyncStatus(user.id, activityId);
+  }
+
+  @Get(':activityId/route')
+  @Header('Cache-Control', 'no-store')
+  getActivityRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' })) activityId: string,
+  ): Promise<ActivityRouteResponse> {
+    return this.privacyAccessPolicy.getAuthorizedActivityRoute(user.id, activityId);
   }
 
   @Get(':activityId/details')

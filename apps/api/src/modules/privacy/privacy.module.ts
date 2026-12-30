@@ -1,5 +1,18 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { PrivacyAccessPolicy } from './privacy-access.policy';
+import { PrivacyController } from './privacy.controller';
+import { PrivacyService } from './privacy.service';
+import { RouteMaskingService } from './route-masking.service';
 
-/** Boundary placeholder — Centralized PrivacyAccessPolicy & route masking (200m/500m/1km, default 500m). Not implemented in Milestone 01. */
-@Module({})
+/**
+ * Centralized privacy settings, PostGIS route masking (200 m / 500 m / 1 km, default 500 m),
+ * and server-side route access enforcement.
+ */
+@Module({
+  imports: [AuthModule],
+  controllers: [PrivacyController],
+  providers: [PrivacyService, RouteMaskingService, PrivacyAccessPolicy],
+  exports: [PrivacyService, RouteMaskingService, PrivacyAccessPolicy],
+})
 export class PrivacyModule {}

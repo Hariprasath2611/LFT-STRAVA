@@ -9,6 +9,7 @@ import {
 import { createHash } from 'node:crypto';
 import {
   buildCanonicalActivityIdentityKey,
+  DEFAULT_PRIVACY_SETTINGS,
   getTrackingEngineForActivity,
   SYNC_PAGINATION_LIMITS,
   type ActivityDetailsResponse,
@@ -28,7 +29,9 @@ import {
   type ActivityCursorPosition,
   type ActivityRecord,
 } from '../../../database/repositories/activities.repository';
+import { UsersRepository } from '../../../database/repositories/users.repository';
 import { AppLoggerService } from '../../../logger/app-logger.service';
+import { RouteMaskingService } from '../../privacy/route-masking.service';
 import type {
   ListActivitiesQueryDto,
   UpdateActivityDto,
@@ -206,6 +209,8 @@ export class ActivitySyncService {
     private readonly logger: AppLoggerService,
     private readonly activitiesRepo: ActivitiesRepository,
     private readonly idempotencyRepo: SyncIdempotencyRepository,
+    private readonly usersRepo: UsersRepository,
+    private readonly routeMaskingService: RouteMaskingService,
   ) {}
 
   async listActivities(
@@ -777,6 +782,18 @@ export class ActivitySyncService {
         },
         client,
       );
+      if (recomputed.totalSyncedPoints >= 2) {
+        const privacy = await this.usersRepo.getPrivacySettings(userId, client);
+        await this.routeMaskingService.recomputeMaskedRouteForActivity(
+          activity.id,
+          {
+            hideRouteStartEnd:
+              privacy?.hide_route_start_end ?? DEFAULT_PRIVACY_SETTINGS.hideRouteStartEnd,
+            maskRadiusM: privacy?.mask_radius_m ?? DEFAULT_PRIVACY_SETTINGS.maskRadiusM,
+          },
+          client,
+        );
+      }
       return { insertedCount, ...recomputed };
     });
 

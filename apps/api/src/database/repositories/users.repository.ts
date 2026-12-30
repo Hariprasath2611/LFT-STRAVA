@@ -105,6 +105,15 @@ export interface UpsertPreferencesInput {
   timezone?: string;
 }
 
+export interface UpsertPrivacySettingsInput {
+  userId: string;
+  defaultVisibility?: ActivityVisibility;
+  hideRouteStartEnd?: boolean;
+  maskRadiusM?: RouteMaskingRadiusMeters;
+  showOnLeaderboards?: boolean;
+  publicProfile?: boolean;
+}
+
 @Injectable()
 export class UsersRepository extends BaseRepository {
   constructor(database: DatabaseService) {
@@ -237,6 +246,21 @@ export class UsersRepository extends BaseRepository {
     return res.rows[0]!;
   }
 
+  async getPrivacySettings(
+    userId: string,
+    executor?: QueryExecutor,
+  ): Promise<PrivacySettingsRecord | null> {
+    const res = await this.execute<PrivacySettingsRecord>(
+      `SELECT user_id, default_visibility, hide_route_start_end, mask_radius_m,
+              show_on_leaderboards, public_profile, updated_at
+       FROM privacy_settings
+       WHERE user_id = $1`,
+      [userId],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
   async getOrCreateDefaultPrivacy(
     userId: string,
     executor?: QueryExecutor,
@@ -245,8 +269,51 @@ export class UsersRepository extends BaseRepository {
       `INSERT INTO privacy_settings (user_id)
        VALUES ($1)
        ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
-       RETURNING *`,
+       RETURNING user_id, default_visibility, hide_route_start_end, mask_radius_m,
+                 show_on_leaderboards, public_profile, updated_at`,
       [userId],
+      executor,
+    );
+    return res.rows[0]!;
+  }
+
+  async upsertPrivacySettings(
+    input: UpsertPrivacySettingsInput,
+    executor?: QueryExecutor,
+  ): Promise<PrivacySettingsRecord> {
+    const res = await this.execute<PrivacySettingsRecord>(
+      `INSERT INTO privacy_settings (
+         user_id,
+         default_visibility,
+         hide_route_start_end,
+         mask_radius_m,
+         show_on_leaderboards,
+         public_profile
+       )
+       VALUES (
+         $1,
+         COALESCE($2::TEXT, 'followers_only'),
+         COALESCE($3::BOOLEAN, TRUE),
+         COALESCE($4::INTEGER, 500),
+         COALESCE($5::BOOLEAN, TRUE),
+         COALESCE($6::BOOLEAN, FALSE)
+       )
+       ON CONFLICT (user_id) DO UPDATE SET
+         default_visibility = COALESCE($2::TEXT, privacy_settings.default_visibility),
+         hide_route_start_end = COALESCE($3::BOOLEAN, privacy_settings.hide_route_start_end),
+         mask_radius_m = COALESCE($4::INTEGER, privacy_settings.mask_radius_m),
+         show_on_leaderboards = COALESCE($5::BOOLEAN, privacy_settings.show_on_leaderboards),
+         public_profile = COALESCE($6::BOOLEAN, privacy_settings.public_profile)
+       RETURNING user_id, default_visibility, hide_route_start_end, mask_radius_m,
+                 show_on_leaderboards, public_profile, updated_at`,
+      [
+        input.userId,
+        input.defaultVisibility ?? null,
+        input.hideRouteStartEnd ?? null,
+        input.maskRadiusM ?? null,
+        input.showOnLeaderboards ?? null,
+        input.publicProfile ?? null,
+      ],
       executor,
     );
     return res.rows[0]!;
