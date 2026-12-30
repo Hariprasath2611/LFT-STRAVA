@@ -190,12 +190,27 @@ export class AuthRepository extends BaseRepository {
     );
   }
 
-  async isUsernameTaken(username: string, executor?: QueryExecutor): Promise<boolean> {
-    const res = await this.execute<{ exists: boolean }>(
-      `SELECT EXISTS(SELECT 1 FROM user_profiles WHERE lower(username) = lower($1)) AS exists`,
-      [username],
-      executor,
-    );
+  async isUsernameTaken(
+    username: string,
+    executor?: QueryExecutor,
+    excludeUserId?: string,
+  ): Promise<boolean> {
+    const res = excludeUserId
+      ? await this.execute<{ exists: boolean }>(
+          `SELECT EXISTS(
+             SELECT 1
+             FROM user_profiles
+             WHERE lower(username) = lower($1)
+               AND user_id <> $2
+           ) AS exists`,
+          [username, excludeUserId],
+          executor,
+        )
+      : await this.execute<{ exists: boolean }>(
+          `SELECT EXISTS(SELECT 1 FROM user_profiles WHERE lower(username) = lower($1)) AS exists`,
+          [username],
+          executor,
+        );
     return Boolean(res.rows[0]?.exists);
   }
 

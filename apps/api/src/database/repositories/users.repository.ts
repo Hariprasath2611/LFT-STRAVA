@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import type {
+  ActivityType,
   ActivityVisibility,
   DistanceUnit,
   ElevationUnit,
   ExperienceLevel,
   IamRole,
   MassUnit,
+  ProfileLifetimeStats,
   RouteMaskingRadiusMeters,
 } from '@lft-strava/shared';
 import type { QueryExecutor } from '../database.types';
@@ -32,6 +34,32 @@ export interface UserProfileRecord {
   updated_at: Date;
 }
 
+export interface UserProfileMeRow {
+  user_id: string;
+  email: string;
+  email_verified_at: Date | null;
+  status: 'active' | 'pending_deletion' | 'suspended';
+  display_name: string | null;
+  username: string | null;
+  experience_level: ExperienceLevel | null;
+  preferred_sports: ActivityType[] | null;
+  bio: string | null;
+  avatar_url: string | null;
+  public_profile: boolean | null;
+  profile_updated_at: Date | null;
+}
+
+export interface ProfileLifetimeStatsRow {
+  total_activities: number;
+  total_active_seconds: number;
+  total_distance_meters: number;
+  running_distance_meters: number;
+  walking_distance_meters: number;
+  cycling_distance_meters: number;
+  hiking_distance_meters: number;
+  gym_sessions: number;
+  swimming_distance_meters: number;
+}
 export interface PrivacySettingsRecord {
   user_id: string;
   default_visibility: ActivityVisibility;
@@ -152,5 +180,69 @@ export class UsersRepository extends BaseRepository {
       executor,
     );
     return res.rows[0]!;
+  }
+
+  async getProfileMeRow(
+    userId: string,
+    executor?: QueryExecutor,
+  ): Promise<UserProfileMeRow | null> {
+    const res = await this.execute<UserProfileMeRow>(
+      `SELECT
+         u.id AS user_id,
+         u.email,
+         u.email_verified_at,
+         u.status,
+         p.display_name,
+         p.username,
+         p.experience_level,
+         p.preferred_sports,
+         p.bio,
+         p.avatar_url,
+         ps.public_profile,
+         p.updated_at AS profile_updated_at
+       FROM users u
+       LEFT JOIN user_profiles p ON p.user_id = u.id
+       LEFT JOIN privacy_settings ps ON ps.user_id = u.id
+       WHERE u.id = $1`,
+      [userId],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async getLifetimeActivityStats(
+    userId: string,
+    executor?: QueryExecutor,
+  ): Promise<ProfileLifetimeStats> {
+    const res = await this.execute<ProfileLifetimeStatsRow>(
+      `SELECT
+         COUNT(*)::INT AS total_activities,
+         COALESCE(SUM(moving_seconds), 0)::INT AS total_active_seconds,
+         COALESCE(SUM(CASE WHEN sport_type <> 'gym' THEN distance_meters ELSE 0 END), 0)::DOUBLE PRECISION AS total_distance_meters,
+         COALESCE(SUM(CASE WHEN sport_type = 'running' THEN distance_meters ELSE 0 END), 0)::DOUBLE PRECISION AS running_distance_meters,
+         COALESCE(SUM(CASE WHEN sport_type = 'walking' THEN distance_meters ELSE 0 END), 0)::DOUBLE PRECISION AS walking_distance_meters,
+         COALESCE(SUM(CASE WHEN sport_type = 'cycling' THEN distance_meters ELSE 0 END), 0)::DOUBLE PRECISION AS cycling_distance_meters,
+         COALESCE(SUM(CASE WHEN sport_type = 'hiking' THEN distance_meters ELSE 0 END), 0)::DOUBLE PRECISION AS hiking_distance_meters,
+         COUNT(*) FILTER (WHERE sport_type = 'gym')::INT AS gym_sessions,
+         COALESCE(SUM(CASE WHEN sport_type = 'swimming' THEN distance_meters ELSE 0 END), 0)::DOUBLE PRECISION AS swimming_distance_meters
+       FROM activities
+       WHERE user_id = $1
+         AND deleted_at_utc IS NULL
+         AND processing_status <> 'soft_flagged'`,
+      [userId],
+      executor,
+    );
+    const row = res.rows[0];
+    return {
+      totalActivities: Number(row?.total_activities ?? 0),
+      totalActiveSeconds: Number(row?.total_active_seconds ?? 0),
+      totalDistanceMeters: Number(row?.total_distance_meters ?? 0),
+      runningDistanceMeters: Number(row?.running_distance_meters ?? 0),
+      walkingDistanceMeters: Number(row?.walking_distance_meters ?? 0),
+      cyclingDistanceMeters: Number(row?.cycling_distance_meters ?? 0),
+      hikingDistanceMeters: Number(row?.hiking_distance_meters ?? 0),
+      gymSessions: Number(row?.gym_sessions ?? 0),
+      swimmingDistanceMeters: Number(row?.swimming_distance_meters ?? 0),
+    };
   }
 }
