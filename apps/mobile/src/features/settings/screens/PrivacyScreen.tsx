@@ -1,110 +1,317 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
+  ACTIVITY_VISIBILITIES,
   ROUTE_MASKING_RADII_METERS,
-  type RouteMaskingRadiusMeters,
+  type PrivacySettingsValues,
 } from '@lft-strava/shared';
 import {
   Badge,
   Button,
   Card,
+  ErrorState,
+  LoadingState,
   ScreenContainer,
   ScreenHeader,
   ToggleRow,
 } from '../../../components';
+import { PrivacyApi } from '../../../services/api/privacyApi';
 import { colors, spacing, typography } from '../../../theme/tokens';
+import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
+import {
+  buildPrivacyUpdatePatch,
+  formatMaskRadiusLabel,
+  formatPrivacyVisibilityLabel,
+  hasPrivacyChanges,
+  shouldShowPublicExposureWarning,
+  toPrivacyErrorMessage,
+  toPrivacyFormValues,
+} from '../privacyDomain';
 
 export interface PrivacyScreenProps {
   onBack: () => void;
 }
 
-function formatRadius(meters: RouteMaskingRadiusMeters): string {
-  return meters === 1000 ? '1 km' : `${meters} m`;
-}
-
 /**
- * Approved Privacy layout (UI-desing/Privacy.png) with ratified CONF-13 route masking radii:
- * default 500 m, selectable 200 m / 500 m / 1 km. Local preview pending Privacy API.
+ * Backend-backed Privacy screen managing `privacy_settings` via `GET/PATCH /api/v1/privacy/me`.
+ * Server-side PostGIS route masking (`200 m / 500 m / 1 km`, default `500 m`) is recomputed
+ * automatically on save. Never reports false success when the server update fails.
  */
 export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element {
+  const { status, internalUserId, identityStatus, getApiClient } = useAuth();
   const {
     reduceMotion,
-    hideRouteStartEnd,
-    maskRadiusM,
-    setHideRouteStartEnd,
-    setMaskRadiusM,
+    setHideRouteStartEnd: syncLocalHideStartEnd,
+    setMaskRadiusM: syncLocalMaskRadiusM,
   } = useAppPreferences();
-  const [showOnLeaderboards, setShowOnLeaderboards] = useState(true);
-  const [publicProfile, setPublicProfile] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+
+  const verifiedUserId =
+    status === 'authenticated' && identityStatus === 'verified' && internalUserId
+      ? internalUserId
+      : null;
+
+  const [baseline, setBaseline] = useState<PrivacySettingsValues | null>(null);
+  const [draft, setDraft] = useState<PrivacySettingsValues | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+
+  const activeUserRef = useRef<string | null>(verifiedUserId);
+  const savingRef = useRef(false);
+
+  const loadSettings = useCallback(async () => {
+    if (!verifiedUserId) {
+      setBaseline(null);
+      setDraft(null);
+      setIsLoading(false);
+      setLoadError('Sign in to manage cloud privacy settings.');
+      return;
+    }
+
+    const requestUserId = verifiedUserId;
+    setIsLoading(true);
+    setLoadError(null);
+    setSaveError(null);
+    setSaveSuccess(null);
+
+    try {
+      const api = new PrivacyApi(getApiClient());
+      const response = await api.getMe();
+      if (activeUserRef.current !== requestUserId) {
+        return;
+      }
+      const values = toPrivacyFormValues(response);
+      setBaseline(values);
+      setDraft(values);
+      syncLocalHideStartEnd(values.hideRouteStartEnd);
+      syncLocalMaskRadiusM(values.maskRadiusM);
+    } catch (err) {
+      if (activeUserRef.current !== requestUserId) {
+        return;
+      }
+      setBaseline(null);
+      setDraft(null);
+      setLoadError(toPrivacyErrorMessage(err));
+    } finally {
+      if (activeUserRef.current === requestUserId) {
+        setIsLoading(false);
+      }
+    }
+  }, [getApiClient, syncLocalHideStartEnd, syncLocalMaskRadiusM, verifiedUserId]);
+
+  useEffect(() => {
+    activeUserRef.current = verifiedUserId;
+    void loadSettings();
+  }, [loadSettings, verifiedUserId]);
+
+  const updateDraft = useCallback(
+    (partial: Partial<PrivacySettingsValues>) => {
+      setSaveError(null);
+      setSaveSuccess(null);
+      setDraft((prev) => (prev ? { ...prev, ...partial } : prev));
+    },
+    [],
+  );
+
+  const handleSave = useCallback(async () => {
+    if (!verifiedUserId || !baseline || !draft || savingRef.current) {
+      return;
+    }
+
+    const patch = buildPrivacyUpdatePatch(baseline, draft);
+    if (Object.keys(patch).length === 0) {
+      return;
+    }
+
+    const requestUserId = verifiedUserId;
+    savingRef.current = true;
+    setIsSaving(true);
+    setSaveError(null);
+    setSaveSuccess(null);
+
+    try {
+      const api = new PrivacyApi(getApiClient());
+      const updated = await api.updateMe(patch);
+      if (activeUserRef.current !== requestUserId) {
+        return;
+      }
+      const values = toPrivacyFormValues(updated);
+      setBaseline(values);
+      setDraft(values);
+      syncLocalHideStartEnd(values.hideRouteStartEnd);
+      syncLocalMaskRadiusM(values.maskRadiusM);
+      setSaveSuccess(
+        values.hideRouteStartEnd
+          ? `Privacy settings saved. Route start and end masked by ${formatMaskRadiusLabel(values.maskRadiusM)}.`
+          : 'Privacy settings saved. Route start and end masking is off.',
+      );
+    } catch (err) {
+      if (activeUserRef.current !== requestUserId) {
+        return;
+      }
+      // Do NOT update baseline or claim success on failure / offline error.
+      setSaveError(toPrivacyErrorMessage(err));
+    } finally {
+      savingRef.current = false;
+      if (activeUserRef.current === requestUserId) {
+        setIsSaving(false);
+      }
+    }
+  }, [baseline, draft, getApiClient, syncLocalHideStartEnd, syncLocalMaskRadiusM, verifiedUserId]);
+
+  if (isLoading) {
+    return (
+      <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="none" reduceMotion={reduceMotion}>
+        <ScreenHeader
+          onBack={onBack}
+          subtitle="Manage who sees your workouts and routes."
+          title="Privacy"
+        />
+        <LoadingState message="Loading privacy settings..." />
+      </ScreenContainer>
+    );
+  }
+
+  if (loadError || !draft || !baseline) {
+    return (
+      <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="none" reduceMotion={reduceMotion}>
+        <ScreenHeader
+          onBack={onBack}
+          subtitle="Manage who sees your workouts and routes."
+          title="Privacy"
+        />
+        <ErrorState
+          message={loadError ?? 'Unable to load privacy settings.'}
+          onRetry={() => void loadSettings()}
+          retryLabel="Retry"
+        />
+      </ScreenContainer>
+    );
+  }
+
+  const dirty = hasPrivacyChanges(baseline, draft);
+  const showExposureWarning = shouldShowPublicExposureWarning(draft);
 
   return (
-    <ScreenContainer edges={['top', 'bottom', 'left', 'right']} motif="none" reduceMotion={reduceMotion} scroll>
+    <ScreenContainer
+      contentStyle={styles.scrollContent}
+      edges={['top', 'bottom', 'left', 'right']}
+      motif="none"
+      reduceMotion={reduceMotion}
+      scroll
+      testID="screen-privacy"
+    >
       <ScreenHeader
         onBack={onBack}
         subtitle="Manage who sees your workouts and routes."
         title="Privacy"
       />
 
-      <Card style={styles.infoCard}>
-        <Text style={styles.infoLabel}>Default visibility</Text>
-        <Text style={styles.infoValue}>Followers only</Text>
-        <Badge label="Default" tone="brand" />
-      </Card>
-
-      <ToggleRow
-        description="Hides where your outdoor routes begin and end."
-        icon="lock"
-        label="Hide start and end"
-        onValueChange={setHideRouteStartEnd}
-        value={hideRouteStartEnd}
-      />
-
-      <Card style={styles.radiusCard}>
-        <Text style={styles.infoLabel}>Masking radius</Text>
-        <View style={styles.radiusRow}>
-          {ROUTE_MASKING_RADII_METERS.map((radius) => (
+      <Card style={styles.sectionCard}>
+        <View style={styles.headerRow}>
+          <Text style={styles.infoLabel}>Default visibility</Text>
+          <Badge
+            label={formatPrivacyVisibilityLabel(draft.defaultVisibility)}
+            tone={draft.defaultVisibility === 'everyone' ? 'warning' : 'brand'}
+          />
+        </View>
+        <View style={styles.optionRow}>
+          {ACTIVITY_VISIBILITIES.map((option) => (
             <Button
               compact
-              disabled={!hideRouteStartEnd}
-              key={radius}
-              label={formatRadius(radius)}
-              onPress={() => setMaskRadiusM(radius)}
-              style={styles.radiusBtn}
-              variant={maskRadiusM === radius ? 'primary' : 'secondaryDark'}
+              disabled={isSaving}
+              key={option}
+              label={formatPrivacyVisibilityLabel(option)}
+              onPress={() => updateDraft({ defaultVisibility: option })}
+              style={styles.optionBtn}
+              testID={`privacy-visibility-${option}`}
+              variant={draft.defaultVisibility === option ? 'primary' : 'secondaryDark'}
             />
           ))}
         </View>
       </Card>
 
       <ToggleRow
+        description={
+          draft.hideRouteStartEnd
+            ? `Hides the first and last ${formatMaskRadiusLabel(draft.maskRadiusM)} of outdoor routes from other viewers.`
+            : 'Other authorized viewers can see full route start and end locations.'
+        }
+        disabled={isSaving}
+        icon="lock"
+        label="Hide start and end"
+        onValueChange={(next) => updateDraft({ hideRouteStartEnd: next })}
+        value={draft.hideRouteStartEnd}
+      />
+
+      <Card style={styles.sectionCard}>
+        <Text style={styles.infoLabel}>Masking radius</Text>
+        <Text style={styles.helperText}>
+          Routes shorter than twice this distance are fully hidden from other viewers.
+        </Text>
+        <View style={styles.optionRow}>
+          {ROUTE_MASKING_RADII_METERS.map((radius) => (
+            <Button
+              compact
+              disabled={!draft.hideRouteStartEnd || isSaving}
+              key={radius}
+              label={formatMaskRadiusLabel(radius)}
+              onPress={() => updateDraft({ maskRadiusM: radius })}
+              style={styles.optionBtn}
+              testID={`privacy-radius-${radius}`}
+              variant={draft.maskRadiusM === radius ? 'primary' : 'secondaryDark'}
+            />
+          ))}
+        </View>
+      </Card>
+
+      <ToggleRow
+        disabled={isSaving}
         icon="challenges"
         label="Show on leaderboards"
-        onValueChange={setShowOnLeaderboards}
-        value={showOnLeaderboards}
+        onValueChange={(next) => updateDraft({ showOnLeaderboards: next })}
+        value={draft.showOnLeaderboards}
       />
 
       <ToggleRow
+        description="Allows athletes outside your followers to discover your profile."
+        disabled={isSaving}
         icon="profile"
         label="Public profile"
-        onValueChange={setPublicProfile}
-        value={publicProfile}
+        onValueChange={(next) => updateDraft({ publicProfile: next })}
+        value={draft.publicProfile}
       />
 
-      {notice ? (
-        <Card style={styles.noticeCard}>
-          <Text style={styles.noticeText}>{notice}</Text>
+      {showExposureWarning ? (
+        <Card style={styles.warningCard} testID="privacy-exposure-warning">
+          <Text style={styles.warningText}>
+            With public visibility or a public profile enabled, non-followers can view eligible
+            activities. Keep route masking on to hide your start and end locations.
+          </Text>
+        </Card>
+      ) : null}
+
+      {saveError ? (
+        <Card style={styles.errorCard} testID="privacy-save-error">
+          <Text style={styles.errorText}>{saveError}</Text>
+        </Card>
+      ) : null}
+
+      {saveSuccess ? (
+        <Card style={styles.successCard} testID="privacy-save-success">
+          <Text style={styles.successText}>{saveSuccess}</Text>
         </Card>
       ) : null}
 
       <Button
-        label="Save privacy settings"
-        onPress={() =>
-          setNotice(
-            `Saved on this device (${formatRadius(maskRadiusM)} radius). Cloud sync is coming soon.`,
-          )
-        }
+        disabled={!dirty || isSaving}
+        label={isSaving ? 'Saving...' : 'Save privacy settings'}
+        loading={isSaving}
+        onPress={() => void handleSave()}
+        testID="privacy-save-btn"
         variant="primary"
       />
     </ScreenContainer>
@@ -112,33 +319,57 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element
 }
 
 const styles = StyleSheet.create({
-  infoCard: {
-    gap: spacing.xs,
+  scrollContent: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xl,
+    gap: 10,
+  },
+  sectionCard: {
+    gap: spacing.sm,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   infoLabel: {
     ...typography.label,
     color: colors.textSecondary,
   },
-  infoValue: {
-    ...typography.cardTitle,
-    color: colors.textPrimary,
+  helperText: {
+    ...typography.label,
+    color: colors.textSecondary,
   },
-  radiusCard: {
-    gap: spacing.sm,
-  },
-  radiusRow: {
+  optionRow: {
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  radiusBtn: {
+  optionBtn: {
     flex: 1,
   },
-  noticeCard: {
-    borderColor: colors.statusInfo,
-    backgroundColor: colors.statusInfoTint,
+  warningCard: {
+    borderColor: colors.statusWarning,
+    backgroundColor: colors.surfaceCard,
   },
-  noticeText: {
+  warningText: {
+    ...typography.label,
+    color: colors.statusWarning,
+  },
+  errorCard: {
+    borderColor: colors.statusError,
+    backgroundColor: colors.surfaceCard,
+  },
+  errorText: {
     ...typography.body,
-    color: colors.statusInfo,
+    color: colors.statusError,
+  },
+  successCard: {
+    borderColor: colors.brandPrimary,
+    backgroundColor: colors.surfaceCard,
+  },
+  successText: {
+    ...typography.body,
+    color: colors.brandPrimary,
   },
 });
