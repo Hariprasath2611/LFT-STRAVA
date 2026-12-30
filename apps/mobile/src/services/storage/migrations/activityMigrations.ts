@@ -459,4 +459,31 @@ export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         WHERE expires_at_utc IS NOT NULL;
     `,
   },
+  {
+    version: 8,
+    name: '008_local_preferences',
+    // Purely additive migration (v1-v7 untouched).
+    // Stores per-user preferences offline with dirty tracking and UTC timestamp
+    // for deterministic offline-first sync without touching the activity sync queue.
+    upSql: `
+      CREATE TABLE IF NOT EXISTS local_preferences (
+        user_id               TEXT PRIMARY KEY NOT NULL,
+        distance_unit         TEXT NOT NULL DEFAULT 'km' CHECK (distance_unit IN ('km', 'mi')),
+        elevation_unit        TEXT NOT NULL DEFAULT 'm' CHECK (elevation_unit IN ('m', 'ft')),
+        gym_mass_unit         TEXT NOT NULL DEFAULT 'kg' CHECK (gym_mass_unit IN ('kg', 'lb')),
+        reduce_motion         INTEGER NOT NULL DEFAULT 0 CHECK (reduce_motion IN (0, 1)),
+        notifications_enabled INTEGER NOT NULL DEFAULT 1 CHECK (notifications_enabled IN (0, 1)),
+        timezone              TEXT NOT NULL DEFAULT 'UTC',
+        hide_route_start_end  INTEGER NOT NULL DEFAULT 1 CHECK (hide_route_start_end IN (0, 1)),
+        mask_radius_m         INTEGER NOT NULL DEFAULT 500 CHECK (mask_radius_m IN (200, 500, 1000)),
+        dirty                 INTEGER NOT NULL DEFAULT 0 CHECK (dirty IN (0, 1)),
+        updated_at_utc        TEXT NOT NULL,
+        last_synced_at_utc    TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS ix_local_preferences_dirty
+        ON local_preferences (dirty)
+        WHERE dirty = 1;
+    `,
+  },
 ];

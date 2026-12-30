@@ -20,6 +20,7 @@ export type AppStackParamList = {
   Goals: undefined;
   Notifications: undefined;
   Privacy: undefined;
+  LegalInfo: { document: 'terms' | 'privacy' };
   EditProfile: undefined;
   ActivityHistory: { initialFilter?: 'all' | 'conflicts' } | undefined;
   ActivityDetail: { activityId: string };

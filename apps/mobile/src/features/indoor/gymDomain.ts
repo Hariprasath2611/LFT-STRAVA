@@ -66,6 +66,19 @@ export function formatWeightValue(weightKg: number, displayUnit: MassUnit): stri
   return `${rounded} ${displayUnit}`;
 }
 
+/**
+ * Converts a canonical stored kilogram value into a clean numeric input string
+ * matching the selected editor unit (prevents putting raw kg values into an lb input).
+ */
+export function formatWeightInputValue(weightKg: number, displayUnit: MassUnit): string {
+  if (!Number.isFinite(weightKg) || weightKg <= 0) {
+    return '0';
+  }
+  const raw = displayUnit === 'lb' ? kgToLbs(weightKg) : weightKg;
+  const rounded = Math.round(raw * 10) / 10;
+  return String(rounded);
+}
+
 export function validateGymSetInput(input: GymSetInput): {
   reps: number;
   weightKg: number;

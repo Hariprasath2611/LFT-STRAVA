@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { DistanceUnit } from '@lft-strava/shared';
+import type { DistanceUnit, MassUnit } from '@lft-strava/shared';
 import { Badge, Card, EmptyState } from '../../../components';
 import { colors, componentDimensions, spacing, typography } from '../../../theme/tokens';
 import { formatWeightValue } from '../../indoor/gymDomain';
@@ -126,8 +126,10 @@ export function OutdoorDetailSection({
 
 export function GymDetailSection({
   detail,
+  gymMassUnit = 'kg',
 }: {
   detail: GymActivityDetailData;
+  gymMassUnit?: MassUnit;
 }): React.JSX.Element {
   return (
     <View style={styles.section}>
@@ -143,7 +145,7 @@ export function GymDetailSection({
           label="Total volume"
           value={
             detail.summary.completedSetCount > 0
-              ? formatWeightValue(detail.summary.totalVolumeKg, 'kg')
+              ? formatWeightValue(detail.summary.totalVolumeKg, gymMassUnit)
               : '—'
           }
         />
@@ -173,7 +175,7 @@ export function GymDetailSection({
                   <Text style={styles.rowLabel}>Set {s.setOrder}</Text>
                   <Text style={styles.rowValue}>
                     {s.reps} reps ·{' '}
-                    {s.isBodyweight ? 'Bodyweight' : formatWeightValue(s.weightKg, s.weightUnit)}
+                    {s.isBodyweight ? 'Bodyweight' : formatWeightValue(s.weightKg, gymMassUnit)}
                   </Text>
                   <Badge
                     label={s.completed ? 'Done' : 'Incomplete'}

@@ -40,7 +40,7 @@ describe('Activity Details UI & navigation contract checks', () => {
     expect(sectionsSrc).toContain('Route map coming soon');
     expect(sectionsSrc).toContain('No route data');
     expect(sectionsSrc).toContain('Bodyweight');
-    expect(sectionsSrc).toContain('s.weightUnit');
+    expect(sectionsSrc).toContain('gymMassUnit');
   });
 
   it('registers ActivityDetail in RootNavigator and passes onOpenDetail from ActivityHistory', () => {

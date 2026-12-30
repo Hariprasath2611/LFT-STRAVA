@@ -88,9 +88,9 @@ describe('Phase 3B.2 SQLite migration v6, SyncQueueRepository foundation & ApiCl
         ],
       );
 
-      // Apply v6 and v7 on top of existing v5 database
-      expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([6, 7]);
-      expect(await getSqliteMigrationVersion(db)).toBe(7);
+      // Apply v6, v7, and v8 on top of existing v5 database
+      expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([6, 7, 8]);
+      expect(await getSqliteMigrationVersion(db)).toBe(8);
 
       // Re-running migrations is a no-op
       expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([]);

@@ -54,7 +54,7 @@ export function ActivityDetailScreen({
   onOpenConflictReview,
   refreshToken = 0,
 }: ActivityDetailScreenProps): React.JSX.Element {
-  const { distanceUnit, reduceMotion } = useAppPreferences();
+  const { distanceUnit, gymMassUnit, reduceMotion } = useAppPreferences();
   const {
     isOffline,
     isSyncing,
@@ -284,7 +284,7 @@ export function ActivityDetailScreen({
       {detail.kind === 'outdoor' ? (
         <OutdoorDetailSection detail={detail} distanceUnit={distanceUnit} />
       ) : detail.kind === 'gym' ? (
-        <GymDetailSection detail={detail} />
+        <GymDetailSection detail={detail} gymMassUnit={gymMassUnit} />
       ) : (
         <SwimmingDetailSection detail={detail} />
       )}

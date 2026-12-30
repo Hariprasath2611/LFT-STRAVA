@@ -112,14 +112,14 @@ describe('SQLite migration v7 (conflict resolution & sync metadata storage)', ()
         recordedAtUtc: '2026-12-28T07:00:28.000Z',
       });
 
-      // Upgrade to v7 and reopen database file to confirm durability & idempotency
-      expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([7]);
-      expect(await getSqliteMigrationVersion(db)).toBe(7);
+      // Upgrade to v7 and v8 and reopen database file to confirm durability & idempotency
+      expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([7, 8]);
+      expect(await getSqliteMigrationVersion(db)).toBe(8);
       await db.closeAsync();
 
       db = openNodeSqliteAdapter(dbFile);
       expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([]);
-      expect(await getSqliteMigrationVersion(db)).toBe(7);
+      expect(await getSqliteMigrationVersion(db)).toBe(8);
 
       const postActivities = await db.getAllAsync<{
         id: string;

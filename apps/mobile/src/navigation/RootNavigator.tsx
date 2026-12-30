@@ -29,6 +29,7 @@ import { EditProfileScreen } from '../features/profile/screens/EditProfileScreen
 import { ProfileScreen } from '../features/profile/screens/ProfileScreen';
 import { ChangePasswordScreen } from '../features/settings/screens/ChangePasswordScreen';
 import { DeleteAccountScreen } from '../features/settings/screens/DeleteAccountScreen';
+import { LegalInfoScreen } from '../features/settings/screens/LegalInfoScreen';
 import { PrivacyScreen } from '../features/settings/screens/PrivacyScreen';
 import { SettingsScreen } from '../features/settings/screens/SettingsScreen';
 import { colors, radii, spacing, typography } from '../theme/tokens';
@@ -206,6 +207,18 @@ export function RootNavigator(): React.JSX.Element {
                 onOpenEditProfile={() => navigation.navigate('EditProfile')}
                 onOpenNotifications={() => navigation.navigate('Notifications')}
                 onOpenPrivacy={() => navigation.navigate('Privacy')}
+                onOpenPrivacyPolicy={() =>
+                  navigation.navigate('LegalInfo', { document: 'privacy' })
+                }
+                onOpenTerms={() => navigation.navigate('LegalInfo', { document: 'terms' })}
+              />
+            )}
+          </AppStack.Screen>
+          <AppStack.Screen name="LegalInfo">
+            {({ navigation, route }) => (
+              <LegalInfoScreen
+                document={route.params.document}
+                onBack={() => navigation.goBack()}
               />
             )}
           </AppStack.Screen>

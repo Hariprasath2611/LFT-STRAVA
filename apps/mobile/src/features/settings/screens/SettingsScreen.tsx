@@ -24,6 +24,8 @@ export interface SettingsScreenProps {
   onOpenChangePassword: () => void;
   onOpenDeleteAccount: () => void;
   onOpenNotifications?: () => void;
+  onOpenTerms?: () => void;
+  onOpenPrivacyPolicy?: () => void;
 }
 
 /**
@@ -36,14 +38,18 @@ export function SettingsScreen({
   onOpenChangePassword,
   onOpenDeleteAccount,
   onOpenNotifications,
+  onOpenTerms,
+  onOpenPrivacyPolicy,
 }: SettingsScreenProps): React.JSX.Element {
   const { logout, logoutAll, hasPasswordProvider, isBusy } = useAuth();
   const { syncSummary, openConflicts } = useActivityData();
   const {
     distanceUnit,
+    gymMassUnit,
     notificationsEnabled,
     reduceMotion,
     setDistanceUnit,
+    setGymMassUnit,
     setNotificationsEnabled,
     setReduceMotion,
   } = useAppPreferences();
@@ -142,6 +148,18 @@ export function SettingsScreen({
       />
 
       <ToggleRow
+        description={
+          gymMassUnit === 'kg'
+            ? 'Display gym weights in kilograms (kg).'
+            : 'Display gym weights in pounds (lb).'
+        }
+        icon="gym"
+        label="Gym weights in kg"
+        onValueChange={(next) => setGymMassUnit(next ? 'kg' : 'lb')}
+        value={gymMassUnit === 'kg'}
+      />
+
+      <ToggleRow
         description="Workout and goal alerts."
         icon="bell"
         label="Workout alerts"
@@ -156,6 +174,40 @@ export function SettingsScreen({
         onValueChange={setReduceMotion}
         value={reduceMotion}
       />
+
+      {onOpenTerms || onOpenPrivacyPolicy ? (
+        <>
+          <Text style={styles.sectionLabel}>Legal</Text>
+          {onOpenTerms ? (
+            <Card onPress={onOpenTerms} style={styles.navRow} testID="settings-terms-row">
+              <View style={styles.navIconWrap}>
+                <Icon color={colors.textSecondary} name="flag" size={20} />
+              </View>
+              <View style={styles.navText}>
+                <Text style={styles.navTitle}>Terms of Service</Text>
+                <Text style={styles.navSubtitle}>Pending legal review</Text>
+              </View>
+              <Icon color={colors.textSecondary} name="chevronRight" size={20} />
+            </Card>
+          ) : null}
+          {onOpenPrivacyPolicy ? (
+            <Card
+              onPress={onOpenPrivacyPolicy}
+              style={styles.navRow}
+              testID="settings-privacy-policy-row"
+            >
+              <View style={styles.navIconWrap}>
+                <Icon color={colors.textSecondary} name="shield" size={20} />
+              </View>
+              <View style={styles.navText}>
+                <Text style={styles.navTitle}>Privacy Policy</Text>
+                <Text style={styles.navSubtitle}>Pending legal review</Text>
+              </View>
+              <Icon color={colors.textSecondary} name="chevronRight" size={20} />
+            </Card>
+          ) : null}
+        </>
+      ) : null}
 
       <Card onPress={onOpenDeleteAccount} style={styles.navRow} testID="settings-delete-account-row">
         <View style={styles.navIconWrap}>

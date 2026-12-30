@@ -31,6 +31,7 @@ import {
 } from '../exerciseCatalog';
 import {
   REST_TIMER_PRESETS_SECONDS,
+  formatWeightInputValue,
   formatWeightValue,
   type GymExerciseEntry,
   type GymSetEntry,
@@ -41,7 +42,7 @@ export interface GymWorkoutScreenProps {
 }
 
 export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.Element {
-  const { reduceMotion } = useAppPreferences();
+  const { gymMassUnit, reduceMotion } = useAppPreferences();
   const {
     snapshot,
     lastCompletedSummary,
@@ -77,7 +78,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
   } | null>(null);
   const [repsInput, setRepsInput] = useState('10');
   const [weightInput, setWeightInput] = useState('0');
-  const [weightUnit, setWeightUnit] = useState<MassUnit>('kg');
+  const [weightUnit, setWeightUnit] = useState<MassUnit>(gymMassUnit);
   const [isBodyweight, setIsBodyweight] = useState(false);
   const [setCompleted, setSetCompleted] = useState(true);
   const [setFormError, setSetFormError] = useState<string | null>(null);
@@ -125,7 +126,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
           </Card>
           <Card style={styles.summaryCard}>
             <Text style={styles.metaLabel}>Total volume</Text>
-            <Text style={styles.statValue}>{formatWeightValue(sum.totalVolumeKg, 'kg')}</Text>
+            <Text style={styles.statValue}>{formatWeightValue(sum.totalVolumeKg, gymMassUnit)}</Text>
           </Card>
         </View>
         <Button
@@ -162,7 +163,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
     setSetFormError(null);
     setRepsInput('10');
     setWeightInput('0');
-    setWeightUnit('kg');
+    setWeightUnit(gymMassUnit);
     setIsBodyweight(ex.category === 'Core');
     setSetCompleted(true);
     setSetEditor({ exerciseRowId: ex.id, exerciseName: ex.exerciseName, editingSet: null });
@@ -171,8 +172,9 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
   function openEditSet(ex: GymExerciseEntry, set: GymSetEntry): void {
     setSetFormError(null);
     setRepsInput(String(set.reps));
-    setWeightInput(String(set.weightKg));
-    setWeightUnit(set.weightUnit);
+    // Display converted value matching the preferred editor unit to prevent kg-in-lb drift.
+    setWeightInput(formatWeightInputValue(set.weightKg, gymMassUnit));
+    setWeightUnit(gymMassUnit);
     setIsBodyweight(set.isBodyweight);
     setSetCompleted(set.completed);
     setSetEditor({ exerciseRowId: ex.id, exerciseName: ex.exerciseName, editingSet: set });
@@ -369,7 +371,7 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
               <Pressable key={s.id} onPress={() => openEditSet(ex, s)} style={styles.setRow}>
                 <Text style={styles.setOrder}>#{s.setOrder}</Text>
                 <Text style={styles.setDetails}>
-                  {s.reps} reps · {s.isBodyweight ? 'BW' : formatWeightValue(s.weightKg, s.weightUnit)}
+                  {s.reps} reps · {s.isBodyweight ? 'BW' : formatWeightValue(s.weightKg, gymMassUnit)}
                 </Text>
                 <Badge label={s.completed ? 'Done' : 'Pending'} tone={s.completed ? 'brand' : 'neutral'} />
                 <Pressable

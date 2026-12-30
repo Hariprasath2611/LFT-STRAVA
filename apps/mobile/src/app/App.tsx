@@ -43,8 +43,8 @@ export default function App(): React.JSX.Element {
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
-        <PreferencesProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <PreferencesProvider>
             <ActivityDataProvider>
               <GpsTrackingProvider>
                 <IndoorActivityProvider>
@@ -53,8 +53,8 @@ export default function App(): React.JSX.Element {
                 </IndoorActivityProvider>
               </GpsTrackingProvider>
             </ActivityDataProvider>
-          </AuthProvider>
-        </PreferencesProvider>
+          </PreferencesProvider>
+        </AuthProvider>
       </SafeAreaProvider>
     </ErrorBoundary>
   );

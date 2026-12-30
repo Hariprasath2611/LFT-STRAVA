@@ -13,6 +13,7 @@ export interface AccountLocalCleanupResult {
   swimSessionsDeleted: number;
   activeSessionsDeleted: number;
   activitiesDeleted: number;
+  preferencesDeleted: number;
 }
 
 /**
@@ -90,6 +91,10 @@ export async function purgeUserLocalData(
       `DELETE FROM local_activities WHERE user_id = ?`,
       [normalizedUserId],
     );
+    const preferences = await tx.runAsync(
+      `DELETE FROM local_preferences WHERE user_id = ?`,
+      [normalizedUserId],
+    );
 
     return {
       userId: normalizedUserId,
@@ -104,6 +109,7 @@ export async function purgeUserLocalData(
       swimSessionsDeleted: swimSessions.changes,
       activeSessionsDeleted: activeSessions.changes,
       activitiesDeleted: activities.changes,
+      preferencesDeleted: preferences.changes,
     };
   });
 }
