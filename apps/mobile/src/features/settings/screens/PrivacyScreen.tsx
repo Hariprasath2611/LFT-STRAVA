@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   ACTIVITY_VISIBILITIES,
   ROUTE_MASKING_RADII_METERS,
@@ -10,13 +10,14 @@ import {
   Button,
   Card,
   ErrorState,
+  Icon,
   LoadingState,
   ScreenContainer,
   ScreenHeader,
   ToggleRow,
 } from '../../../components';
 import { PrivacyApi } from '../../../services/api/privacyApi';
-import { colors, spacing, typography } from '../../../theme/tokens';
+import { colors, radii, spacing, typography } from '../../../theme/tokens';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import {
@@ -218,19 +219,36 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps): React.JSX.Element
             tone={draft.defaultVisibility === 'everyone' ? 'warning' : 'brand'}
           />
         </View>
-        <View style={styles.optionRow}>
-          {ACTIVITY_VISIBILITIES.map((option) => (
-            <Button
-              compact
-              disabled={isSaving}
-              key={option}
-              label={formatPrivacyVisibilityLabel(option)}
-              onPress={() => updateDraft({ defaultVisibility: option })}
-              style={styles.optionBtn}
-              testID={`privacy-visibility-${option}`}
-              variant={draft.defaultVisibility === option ? 'primary' : 'secondaryDark'}
-            />
-          ))}
+        <View style={styles.visibilityList}>
+          {ACTIVITY_VISIBILITIES.map((option) => {
+            const selected = draft.defaultVisibility === option;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected, disabled: isSaving }}
+                disabled={isSaving}
+                key={option}
+                onPress={() => updateDraft({ defaultVisibility: option })}
+                style={[
+                  styles.visibilityOption,
+                  selected ? styles.visibilityOptionSelected : null,
+                  isSaving ? styles.visibilityOptionDisabled : null,
+                ]}
+                testID={`privacy-visibility-${option}`}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.visibilityOptionText,
+                    selected ? styles.visibilityOptionTextSelected : null,
+                  ]}
+                >
+                  {formatPrivacyVisibilityLabel(option)}
+                </Text>
+                {selected ? <Icon color={colors.textInverse} name="check" size={18} /> : null}
+              </Pressable>
+            );
+          })}
         </View>
       </Card>
 
@@ -347,6 +365,34 @@ const styles = StyleSheet.create({
   },
   optionBtn: {
     flex: 1,
+  },
+  visibilityList: {
+    gap: spacing.xs,
+  },
+  visibilityOption: {
+    minHeight: 46,
+    borderRadius: radii.button,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.bgCanvas,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  visibilityOptionSelected: {
+    borderColor: colors.brandPrimary,
+    backgroundColor: colors.brandPrimary,
+  },
+  visibilityOptionDisabled: {
+    opacity: 0.6,
+  },
+  visibilityOptionText: {
+    ...typography.button,
+    color: colors.textPrimary,
+  },
+  visibilityOptionTextSelected: {
+    color: colors.textInverse,
   },
   warningCard: {
     borderColor: colors.statusWarning,
