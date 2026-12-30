@@ -136,9 +136,9 @@ export async function runSqliteMigrations(
       continue;
     }
 
-    await db.withTransactionAsync(async () => {
-      await db.execAsync(migration.upSql);
-      await db.runAsync(
+    await db.withTransactionAsync(async (tx) => {
+      await tx.execAsync(migration.upSql);
+      await tx.runAsync(
         `INSERT INTO local_schema_migrations (version, name, applied_at_utc)
          VALUES (?, ?, ?)`,
         [migration.version, migration.name, new Date().toISOString()],
@@ -179,17 +179,43 @@ export function createExpoSqliteAdapter(db: SQLite.SQLiteDatabase): SqliteExecut
   });
 }
 
+const openDatabasePromises = new Map<string, Promise<SqliteExecutor>>();
+
 export async function openLocalDatabase(
   databaseName: string = LOCAL_DATABASE_NAME,
 ): Promise<SqliteExecutor> {
-  const rawDb = await SQLite.openDatabaseAsync(databaseName);
-  const adapter = createExpoSqliteAdapter(rawDb);
-  await adapter.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  const applied = await runSqliteMigrations(adapter, ACTIVITY_SQLITE_MIGRATIONS);
-  if (applied.length > 0) {
-    logger.info('Applied local SQLite migrations', { database: databaseName, applied });
+  const existing = openDatabasePromises.get(databaseName);
+  if (existing) {
+    return existing;
   }
-  return adapter;
+
+  // Single-flight per database name so PreferencesProvider, ActivityDataProvider, and
+  // account cleanup all share ONE serialized txQueue mutex over the underlying native handle.
+  const pending = (async (): Promise<SqliteExecutor> => {
+    const rawDb = await SQLite.openDatabaseAsync(databaseName);
+    const baseAdapter = createExpoSqliteAdapter(rawDb);
+    const managedAdapter: SqliteExecutor = {
+      ...baseAdapter,
+      async closeAsync(): Promise<void> {
+        openDatabasePromises.delete(databaseName);
+        await baseAdapter.closeAsync();
+      },
+    };
+    await managedAdapter.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    const applied = await runSqliteMigrations(managedAdapter, ACTIVITY_SQLITE_MIGRATIONS);
+    if (applied.length > 0) {
+      logger.info('Applied local SQLite migrations', { database: databaseName, applied });
+    }
+    return managedAdapter;
+  })();
+
+  openDatabasePromises.set(databaseName, pending);
+  try {
+    return await pending;
+  } catch (error) {
+    openDatabasePromises.delete(databaseName);
+    throw error;
+  }
 }
 
 /**

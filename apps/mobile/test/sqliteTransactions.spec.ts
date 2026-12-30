@@ -2,13 +2,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-jest.mock('expo-sqlite', () => ({}));
+const mockOpenDatabaseAsync = jest.fn();
+jest.mock('expo-sqlite', () => ({
+  openDatabaseAsync: (...args: unknown[]) => mockOpenDatabaseAsync(...args),
+}));
 
 import { LocalActivityRepository } from '../src/services/storage/localActivityRepository';
 import { LocalGpsPointRepository } from '../src/services/storage/localGpsPointRepository';
 import { LocalIndoorRepository } from '../src/services/storage/localIndoorRepository';
 import { ACTIVITY_SQLITE_MIGRATIONS } from '../src/services/storage/migrations/activityMigrations';
-import { runSqliteMigrations } from '../src/services/storage/sqlite';
+import { openLocalDatabase, runSqliteMigrations } from '../src/services/storage/sqlite';
 import { SyncQueueRepository } from '../src/services/sync/syncQueueRepository';
 import { openNodeSqliteAdapter } from './helpers/nodeSqliteAdapter';
 
@@ -247,6 +250,61 @@ describe('SQLite serialized transactions & nested-transaction regression tests',
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses a single-flight serialized adapter across concurrent openLocalDatabase() calls', async () => {
+    const raw = openNodeSqliteAdapter(':memory:', { rawUnserializedTransactions: true });
+    mockOpenDatabaseAsync.mockReset();
+    mockOpenDatabaseAsync.mockImplementation(async () => {
+      // Simulate async native bridge open delay where PreferencesProvider and ActivityDataProvider race.
+      await new Promise((r) => setTimeout(r, 10));
+      return {
+        execAsync: (sql: string) => raw.execAsync(sql),
+        runAsync: (sql: string, params: readonly unknown[] = []) =>
+          raw.runAsync(sql, params as never[]),
+        getFirstAsync: (sql: string, params: readonly unknown[] = []) =>
+          raw.getFirstAsync(sql, params as never[]),
+        getAllAsync: (sql: string, params: readonly unknown[] = []) =>
+          raw.getAllAsync(sql, params as never[]),
+        closeAsync: () => raw.closeAsync(),
+      };
+    });
+
+    const [a, b, c] = await Promise.all([
+      openLocalDatabase('singleton_test.db'),
+      openLocalDatabase('singleton_test.db'),
+      openLocalDatabase('singleton_test.db'),
+    ]);
+
+    try {
+      expect(mockOpenDatabaseAsync).toHaveBeenCalledTimes(1);
+      expect(a).toBe(b);
+      expect(b).toBe(c);
+
+      // Simultaneous transactions through all returned handles MUST serialize without nested BEGIN error.
+      await Promise.all([
+        a.withTransactionAsync(async (tx) => {
+          await tx.runAsync(
+            `INSERT INTO sync_metadata (user_id, meta_key, meta_value, updated_at_utc)
+             VALUES ('u1', 'k1', 'v1', '2026-12-30T00:00:00.000Z')`,
+          );
+          await new Promise((r) => setTimeout(r, 10));
+        }),
+        b.withTransactionAsync(async (tx) => {
+          await tx.runAsync(
+            `INSERT INTO sync_metadata (user_id, meta_key, meta_value, updated_at_utc)
+             VALUES ('u1', 'k2', 'v2', '2026-12-30T00:00:00.000Z')`,
+          );
+        }),
+      ]);
+
+      const rows = await c.getAllAsync<{ meta_key: string }>(
+        'SELECT meta_key FROM sync_metadata ORDER BY meta_key ASC',
+      );
+      expect(rows.map((r) => r.meta_key)).toEqual(['k1', 'k2']);
+    } finally {
+      await a.closeAsync();
     }
   });
 });
