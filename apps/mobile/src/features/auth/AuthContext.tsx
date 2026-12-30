@@ -55,6 +55,7 @@ export interface AuthContextValue {
   forgotPassword: (email: string) => Promise<string>;
   hasPasswordProvider: boolean;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  updateUserSummary: (patch: Partial<Pick<AuthUserSummary, 'displayName' | 'username' | 'experienceLevel'>>) => void;
   resendVerificationEmail: () => Promise<string>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
@@ -401,6 +402,13 @@ export function AuthProvider({
     [authService],
   );
 
+  const updateUserSummary = useCallback(
+    (patch: Partial<Pick<AuthUserSummary, 'displayName' | 'username' | 'experienceLevel'>>) => {
+      setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    },
+    [],
+  );
+
   const resendVerificationEmail = useCallback(async (): Promise<string> => {
     setIsBusy(true);
     setError(null);
@@ -545,6 +553,7 @@ function resolveNativeGoogleSignOut(
       forgotPassword,
       hasPasswordProvider,
       changePassword,
+      updateUserSummary,
       resendVerificationEmail,
       logout,
       logoutAll,
@@ -574,6 +583,7 @@ function resolveNativeGoogleSignOut(
       resendVerificationEmail,
       sessionId,
       status,
+      updateUserSummary,
       user,
     ],
   );

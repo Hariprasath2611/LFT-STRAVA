@@ -55,9 +55,14 @@ function SplashLoadingScreen(): React.JSX.Element {
 interface MainTabsScreenProps {
   navigation: NativeStackNavigationProp<AppStackParamList, 'MainTabs'>;
   initialTab?: MainTabKey;
+  profileRevision?: number;
 }
 
-function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps): React.JSX.Element {
+function MainTabsShell({
+  navigation,
+  initialTab = 'Home',
+  profileRevision = 0,
+}: MainTabsScreenProps): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<MainTabKey>(initialTab);
 
   useEffect(() => {
@@ -105,6 +110,7 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
             onOpenEditProfile={() => navigation.navigate('EditProfile')}
             onOpenGoals={() => navigation.navigate('Goals')}
             onOpenSettings={() => navigation.navigate('Settings')}
+            profileRevision={profileRevision}
           />
         );
       case 'Home':
@@ -136,6 +142,7 @@ function MainTabsShell({ navigation, initialTab = 'Home' }: MainTabsScreenProps)
 
 export function RootNavigator(): React.JSX.Element {
   const { status } = useAuth();
+  const [profileRevision, setProfileRevision] = useState(0);
   const branch = resolveRootBranch(status);
 
   if (branch === 'splash') {
@@ -156,6 +163,7 @@ export function RootNavigator(): React.JSX.Element {
               <MainTabsShell
                 initialTab={route.params?.initialTab}
                 navigation={navigation}
+                profileRevision={profileRevision}
               />
             )}
           </AppStack.Screen>
@@ -228,7 +236,15 @@ export function RootNavigator(): React.JSX.Element {
             {({ navigation }) => <PrivacyScreen onBack={() => navigation.goBack()} />}
           </AppStack.Screen>
           <AppStack.Screen name="EditProfile">
-            {({ navigation }) => <EditProfileScreen onBack={() => navigation.goBack()} />}
+            {({ navigation }) => (
+              <EditProfileScreen
+                onBack={() => navigation.goBack()}
+                onSaved={() => {
+                  setProfileRevision((prev) => prev + 1);
+                  navigation.goBack();
+                }}
+              />
+            )}
           </AppStack.Screen>
           <AppStack.Screen name="ActivityHistory">
             {({ navigation, route }) => (
