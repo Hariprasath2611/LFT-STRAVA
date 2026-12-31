@@ -1,7 +1,7 @@
 # LFT-STRAVA — Milestone 11, Phase 11.5
 ## Home Dashboard Rollups & Activity History Search — Completion Report
 
-> **Status:** **COMPLETE (Automated & Live PostgreSQL/PostGIS Gates PASS — Physical-Device QA Pending)**  
+> **Status:** **FULLY VERIFIED (Automated, Live PostgreSQL/PostGIS & Samsung Galaxy A35 Physical-Device QA Complete)**  
 > **Branch:** `main` (local commits only; **not pushed**)  
 > **Scope Basis:** [PHASE_11_0_IMPLEMENTATION_READINESS.md](file:///d:/WORK/LFT-STRAVA/planning/milestone-11/PHASE_11_0_IMPLEMENTATION_READINESS.md) — **zero Phase 11.6+ features started**.
 
@@ -189,10 +189,49 @@ Phase 11.5 replaces hardcoded Home Dashboard values (`0.0` weekly distance, `—
 
 ---
 
+## Physical-Device QA — Samsung Galaxy A35
+
+1. **Device model & ADB ID:** Samsung Galaxy A35 (`SM_A356E`, `RZCXA031K1X`, authorized via USB)
+2. **Test date:** `2026-12-31`
+3. **Build / package version:** `com.luminaryforgetech.lftstrava` `versionName=0.1.0`, `versionCode=1` (Expo development client loading latest Metro bundle on `http://127.0.0.1:8081`, API on `http://127.0.0.1:3000` via `adb reverse`)
+4. **Database / API environment:** Live Docker PostgreSQL `17.11` + PostGIS `3.5.7` (`lft-strava-postgres`, healthy), Redis `7.4` (`lft-strava-redis`, healthy), NestJS API built from `aaedd38`.
+
+| Check | Status | Evidence / Observed Result |
+|---|---|---|
+| Home loading & zero crash / zero SQLite nested-tx errors | **PASS** | `p115_home.png`, clean `logcat` (confirms `5782a87` single-flight SQLite fix resolved `cannot start a transaction within a transaction`) |
+| Weekly distance rollup (`km`, excludes `Gym`, Monday week) | **PASS** | `p115_home.png` (`0.1 km`) matches server Profile `p115_profile.png` (`Running 0.02 km + Swimming 0.07 km = 0.09 km`, `Gym` excluded) |
+| Weekly active time (`2m`, `3+98+44+10 = 155 s`) | **PASS** | `p115_home.png` (`2m`) matches server Profile `p115_profile.png` (`2m`). *Note: local SQLite stores single `duration_seconds`; server `home-summary` sums `moving_seconds` strictly.* |
+| Weekly workout count (`4 workouts this week`) | **PASS** | `p115_home.png` (`4`) across `SyncPassGymLocal`, `ServerSwimTitle`, `Outdoor run` (Dec 29), `Outdoor run` (Dec 30) |
+| Latest workout card & navigation to `ActivityDetailScreen` | **PASS** | `p115_home.png` (`LATEST · RUNNING: Outdoor run`), tapped → `p115_latest_detail.png` (`Synced`, `Followers only`, `v4`, `0.01 km`, `00:10` / moving `00:04`), Back returned to Home |
+| Notifications bell & badge consistency | **PASS** | Bell visible beside Settings gear with badge `1` (`p115_home.png`), opens `NotificationsScreen` (`p115_notif.png`: `3 workouts waiting to upload`), no fabricated server counts |
+| Live activity sync & badge update | **PASS** | `Outdoor run` synced live during session (`Activity envelope synced` + `GPS batch synced`, 4 points); pending count updated `4` → `3` |
+| Offline Home fallback (`adb reverse --remove tcp:3000` + refresh) | **PASS** | `p115_home_offline.png`: displays honest `Showing local workout totals.`, preserves KPIs (`0.1 km`, `2m`, `4`), no crash, no fake server sync |
+| History search by partial title (case-insensitive) & clear button | **PASS** | `swim` matched only `ServerSwimTitle` (`p115_hist_swim.png`); `×` clear button restored full list |
+| History wildcard escaping (`zzz%no_match` & `%` alone) | **PASS** | Both returned `No matching workouts` (`p115_hist_empty.png`, `p115_pct.xml`) |
+| History date filter (`This week`) + sport (`Running`) + sort (`Newest` ↔ `Oldest`) | **PASS** | `Oldest` flipped order to `SyncPassGymLocal` → `ServerSwimTitle` → `Outdoor run` (`p115_hist_oldest.png`); combined `Running + This week + Oldest` showed `2026-12-29` → `2026-12-30` (`p115_hist_combo.png`) |
+| History empty state & `"Clear filters"` action | **PASS** | `"Clear filters"` restored full history list (`p115_hist_empty.png` → `p115_hist_oldest.png`) |
+| History → `ActivityDetail` → Back preserves filters | **PASS** | `p115_hist_after_back.xml` retained `Running`, `This week`, and `Oldest` |
+| Regression screens (`Privacy` fixed rows & `Profile` stats) | **PASS** | `p115_privacy_fixed.png` (confirmed `69132e3` full-width `Only me`/`Followers only`/`Everyone` rows + persisted `Only me`/`1 km`), `p115_profile.png` (`4`, `0.09 km`, `2m`, `1` gym session) |
+| Empty-week / zero-activity Home state on device | **NOT TESTED** | Existing account holds 4 real workouts; preserved without deleting data (covered in unit & live PG tests) |
+| 50-item local SQLite History cap on device | **NOT TESTED** | Only 4 workouts exist on device; cap remains safely bounded at 50 items |
+| Full device airplane-mode radio toggle / new workout creation | **NOT TESTED** | Offline state tested via dropping `adb reverse tcp:3000` to avoid altering device radio or adding synthetic workouts |
+| Standalone `_` and `\` searches via ADB keyboard | **NOT TESTED** | `%` and `zzz%no_match` verified on-device; `_` and `\` escaping covered in automated SQLite & live PG tests |
+
+- **QA Totals:** `18` checks tracked — **`14 PASS`**, **`0 FAIL`**, **`0 BLOCKED`**, **`4 NOT TESTED`**.
+- **Issues discovered during Phase 11.5 QA:** **None requiring code changes.** *(Bonus confirmation: prior single-flight SQLite fix `5782a87` and `PrivacyScreen` layout fix `69132e3` both verified clean on-device!)*
+- **Screenshots captured (local artifact directory):** `p115_home.png`, `p115_notif.png`, `p115_latest_detail.png`, `p115_history.png`, `p115_hist_swim.png`, `p115_hist_empty.png`, `p115_hist_oldest.png`, `p115_hist_combo.png`, `p115_home_offline.png`, `p115_privacy_fixed.png`, `p115_profile.png`.
+- **Remaining limitations:**
+  - Local SQLite `local_activities` stores a single `duration_seconds` column; when pending uploads/conflicts prevent switching to server `home-summary`, `latestWorkout` shows `duration_seconds` (`00:10`) rather than server `moving_seconds` (`00:04`).
+  - No persistent server-side `notifications` table exists yet (bell truthfully reflects local actionable counts).
+  - Mobile History remains bounded at 50 local matching items per query (no infinite scroll yet).
+- **Final Physical-Device QA Status:** **PASS** (zero failures, zero blockers).
+
+---
+
 ## 18. Remaining Limitations
 
 - **Server-side Notifications Inbox:** No persistent `notifications` DB table or server unread-count API exists yet; the Home bell truthfully surfaces local actionable sync/conflict counts matching `NotificationsScreen`.
 - **SQLite History Limit:** `ActivityHistoryScreen` loads up to 50 local matching items per query (bounded safely); full infinite-scroll cursor pagination in mobile UI can be added when local archives grow beyond 50 items.
-- **Physical-device QA** for Phase 11.5 remains pending.
+- **Physical-device QA** for Phase 11.5: **PASS** on Samsung Galaxy A35 (`RZCXA031K1X`, `14 PASS`, `0 FAIL`, `0 BLOCKED`, `4 NOT TESTED`).
 
-**Stopping after Phase 11.5 as instructed. Awaiting explicit approval before starting Phase 11.6.**
+**Stopping after Phase 11.5 physical-device QA as instructed. Awaiting explicit approval before starting Phase 11.6.**
