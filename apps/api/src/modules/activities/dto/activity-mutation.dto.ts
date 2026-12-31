@@ -49,6 +49,24 @@ export class ListActivitiesQueryDto {
   sportType?: ActivityType;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  fromDateUtc?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  toDateUtc?: string;
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
+
+  @IsOptional()
   @IsISO8601({ strict: true })
   updatedSinceUtc?: string;
 

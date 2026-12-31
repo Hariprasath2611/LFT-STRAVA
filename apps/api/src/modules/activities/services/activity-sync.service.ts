@@ -230,10 +230,36 @@ export class ActivitySyncService {
       updatedSinceIso = new Date(parsedMs).toISOString();
     }
 
+    let fromDateIso: string | undefined;
+    if (query.fromDateUtc) {
+      const fromMs = Date.parse(query.fromDateUtc);
+      if (Number.isNaN(fromMs)) {
+        throw new BadRequestException('fromDateUtc must be a valid ISO-8601 UTC timestamp.');
+      }
+      fromDateIso = new Date(fromMs).toISOString();
+    }
+
+    let toDateIso: string | undefined;
+    if (query.toDateUtc) {
+      const toMs = Date.parse(query.toDateUtc);
+      if (Number.isNaN(toMs)) {
+        throw new BadRequestException('toDateUtc must be a valid ISO-8601 UTC timestamp.');
+      }
+      toDateIso = new Date(toMs).toISOString();
+    }
+
+    if (fromDateIso && toDateIso && Date.parse(toDateIso) < Date.parse(fromDateIso)) {
+      throw new BadRequestException('toDateUtc must be on or after fromDateUtc.');
+    }
+
     const cursor = query.cursor ? decodeActivityCursor(query.cursor, mode) : undefined;
     const rows = await this.activitiesRepo.listPaginated(userId, {
       limit,
       sportType: query.sportType,
+      search: query.search,
+      fromDateUtc: fromDateIso,
+      toDateUtc: toDateIso,
+      sortOrder: query.sortOrder,
       updatedSinceUtc: updatedSinceIso,
       includeDeleted: query.includeDeleted ?? false,
       cursor,

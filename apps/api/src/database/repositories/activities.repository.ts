@@ -35,9 +35,17 @@ export interface ActivityCursorPosition {
 export interface ListActivitiesRepoParams {
   limit: number;
   sportType?: ActivityType;
+  search?: string;
+  fromDateUtc?: string;
+  toDateUtc?: string;
+  sortOrder?: 'asc' | 'desc';
   updatedSinceUtc?: string;
   includeDeleted?: boolean;
   cursor?: ActivityCursorPosition;
+}
+
+function escapeLikePattern(raw: string): string {
+  return raw.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 }
 
 export interface CreateActivityInput {
@@ -121,6 +129,24 @@ export class ActivitiesRepository extends BaseRepository {
     return res.rows;
   }
 
+  async findLatestForUser(
+    userId: string,
+    executor?: QueryExecutor,
+  ): Promise<ActivityRecord | null> {
+    const res = await this.execute<ActivityRecord>(
+      `SELECT *
+       FROM activities
+       WHERE user_id = $1
+         AND deleted_at_utc IS NULL
+         AND processing_status <> 'soft_flagged'
+       ORDER BY started_at_utc DESC, id DESC
+       LIMIT 1`,
+      [userId],
+      executor,
+    );
+    return res.rows[0] ?? null;
+  }
+
   async findByIdForUser(
     userId: string,
     activityId: string,
@@ -168,7 +194,29 @@ export class ActivitiesRepository extends BaseRepository {
       idx += 1;
     }
 
+    const trimmedSearch = params.search?.trim();
+    if (trimmedSearch) {
+      conditions.push(
+        `(title ILIKE $${idx} ESCAPE '\\' OR COALESCE(notes, '') ILIKE $${idx} ESCAPE '\\')`,
+      );
+      values.push(`%${escapeLikePattern(trimmedSearch)}%`);
+      idx += 1;
+    }
+
+    if (params.fromDateUtc) {
+      conditions.push(`started_at_utc >= $${idx}::TIMESTAMPTZ`);
+      values.push(params.fromDateUtc);
+      idx += 1;
+    }
+
+    if (params.toDateUtc) {
+      conditions.push(`started_at_utc <= $${idx}::TIMESTAMPTZ`);
+      values.push(params.toDateUtc);
+      idx += 1;
+    }
+
     const isDelta = Boolean(params.updatedSinceUtc);
+    const sortOrder: 'asc' | 'desc' = params.sortOrder === 'asc' ? 'asc' : 'desc';
     if (params.updatedSinceUtc) {
       conditions.push(`updated_at >= $${idx}::TIMESTAMPTZ`);
       values.push(params.updatedSinceUtc);
@@ -180,6 +228,10 @@ export class ActivitiesRepository extends BaseRepository {
         // Ascending deterministic keyset cursor for delta sync (zero skipped boundary rows).
         conditions.push(
           `(updated_at > $${idx}::TIMESTAMPTZ OR (updated_at = $${idx}::TIMESTAMPTZ AND id > $${idx + 1}::UUID))`,
+        );
+      } else if (sortOrder === 'asc') {
+        conditions.push(
+          `(started_at_utc > $${idx}::TIMESTAMPTZ OR (started_at_utc = $${idx}::TIMESTAMPTZ AND id > $${idx + 1}::UUID))`,
         );
       } else {
         // Descending deterministic keyset cursor for chronological history.
@@ -193,7 +245,9 @@ export class ActivitiesRepository extends BaseRepository {
 
     const orderBy = isDelta
       ? 'ORDER BY updated_at ASC, id ASC'
-      : 'ORDER BY started_at_utc DESC, id DESC';
+      : sortOrder === 'asc'
+        ? 'ORDER BY started_at_utc ASC, id ASC'
+        : 'ORDER BY started_at_utc DESC, id DESC';
 
     values.push(params.limit + 1);
     const res = await this.execute<ActivityRecord>(
