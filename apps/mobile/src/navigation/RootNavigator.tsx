@@ -119,6 +119,9 @@ function MainTabsShell({
         return (
           <HomeScreen
             onOpenActivity={() => setActiveTab('Activity')}
+            onOpenActivityDetail={(activityId) =>
+              navigation.navigate('ActivityDetail', { activityId })
+            }
             onOpenActivityHistory={() => navigation.navigate('ActivityHistory')}
             onOpenChallenges={() => setActiveTab('Challenges')}
             onOpenConflicts={() =>

@@ -355,14 +355,27 @@ export class LocalActivityRepository {
       conditions.push('local_date <= ?');
       params.push(filter.dateTo);
     }
+    const trimmedSearch = filter.searchQuery?.trim().toLowerCase();
+    if (trimmedSearch) {
+      const escaped = trimmedSearch
+        .replaceAll('\\', '\\\\')
+        .replaceAll('%', '\\%')
+        .replaceAll('_', '\\_');
+      const pattern = `%${escaped}%`;
+      conditions.push(
+        `(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '\\')`,
+      );
+      params.push(pattern, pattern);
+    }
 
+    const orderDir = filter.sortOrder === 'asc' ? 'ASC' : 'DESC';
     const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
     params.push(limit);
 
     const rows = await this.db.getAllAsync<LocalActivityRow>(
       `SELECT * FROM local_activities
        WHERE ${conditions.join(' AND ')}
-       ORDER BY started_at_utc DESC
+       ORDER BY started_at_utc ${orderDir}, id ${orderDir}
        LIMIT ?`,
       params,
     );

@@ -1,8 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   ALL_ACTIVITIES,
   type ActivityDomainRecord,
+  type ActivityHistoryFilter,
   type ActivitySyncStatus,
   type ActivityType,
 } from '@lft-strava/shared';
@@ -18,7 +27,8 @@ import {
   ScreenHeader,
   type BadgeTone,
 } from '../../../components';
-import { colors, spacing, typography } from '../../../theme/tokens';
+import { colors, radii, spacing, typography } from '../../../theme/tokens';
+import { buildDateRangeFilterBounds } from '../../home/homeRollups';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useActivityData } from '../ActivityDataContext';
 import {
@@ -77,6 +87,9 @@ export function ActivityHistoryScreen({
     listFiltered,
   } = useActivityData();
   const [sportFilter, setSportFilter] = useState<HistorySportFilter>(initialFilter);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dateRange, setDateRange] = useState<'all' | 'week' | '30d'>('all');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [items, setItems] = useState<ActivityDomainRecord[]>([]);
   const [filterError, setFilterError] = useState<string | null>(null);
   const [filtering, setFiltering] = useState(false);
@@ -84,6 +97,19 @@ export function ActivityHistoryScreen({
   const openConflictActivityIds = new Set(openConflicts.map((c) => c.activityId));
   const unresolvedConflictCount = countUnresolvedConflicts(openConflicts);
   const ordinaryPendingCount = Math.max(0, syncSummary.totalUnsynced - syncSummary.conflict);
+  const hasActiveFilters =
+    sportFilter !== 'all' || searchQuery.trim().length > 0 || dateRange !== 'all';
+
+  const activeRepoFilter = useMemo<ActivityHistoryFilter>(() => {
+    const dateBounds = buildDateRangeFilterBounds(dateRange);
+    return {
+      ...(sportFilter !== 'all' && sportFilter !== 'conflicts' ? { sportType: sportFilter } : {}),
+      ...(dateBounds.dateFrom ? { dateFrom: dateBounds.dateFrom } : {}),
+      ...(dateBounds.dateTo ? { dateTo: dateBounds.dateTo } : {}),
+      ...(searchQuery.trim().length > 0 ? { searchQuery: searchQuery.trim() } : {}),
+      sortOrder,
+    };
+  }, [dateRange, searchQuery, sortOrder, sportFilter]);
 
   useEffect(() => {
     setSportFilter(initialFilter);
@@ -93,9 +119,7 @@ export function ActivityHistoryScreen({
     let mounted = true;
     setFiltering(true);
     setFilterError(null);
-    const repoFilter =
-      sportFilter === 'all' || sportFilter === 'conflicts' ? {} : { sportType: sportFilter };
-    void listFiltered(repoFilter)
+    void listFiltered(activeRepoFilter)
       .then((rows) => {
         if (!mounted) {
           return;
@@ -122,11 +146,10 @@ export function ActivityHistoryScreen({
     return () => {
       mounted = false;
     };
-  }, [listFiltered, openConflicts, sportFilter, syncSummary.totalUnsynced]);
+  }, [activeRepoFilter, listFiltered, openConflicts, sportFilter, syncSummary.totalUnsynced]);
 
   const errorMessage = loadError ?? filterError;
-  const activeRefreshFilter =
-    sportFilter === 'all' || sportFilter === 'conflicts' ? {} : { sportType: sportFilter };
+  const activeRefreshFilter = activeRepoFilter;
 
   return (
     <ScreenContainer
@@ -173,6 +196,33 @@ export function ActivityHistoryScreen({
         </Card>
       ) : null}
 
+      <View style={styles.searchBar}>
+        <Icon color={colors.textSecondary} name="search" size={18} />
+        <TextInput
+          accessibilityLabel="Search workouts by title or notes"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={setSearchQuery}
+          placeholder="Search workouts by title or notes"
+          placeholderTextColor={colors.textSecondary}
+          returnKeyType="search"
+          style={styles.searchInput}
+          testID="history-search-input"
+          value={searchQuery}
+        />
+        {searchQuery.length > 0 ? (
+          <Pressable
+            accessibilityLabel="Clear search"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setSearchQuery('')}
+            testID="history-search-clear"
+          >
+            <Icon color={colors.textSecondary} name="close" size={18} />
+          </Pressable>
+        ) : null}
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.filterRow}
         horizontal
@@ -203,6 +253,35 @@ export function ActivityHistoryScreen({
           />
         ))}
       </ScrollView>
+
+      <View style={styles.secondaryFilterRow}>
+        <Button
+          compact
+          label="All time"
+          onPress={() => setDateRange('all')}
+          variant={dateRange === 'all' ? 'primary' : 'secondaryDark'}
+        />
+        <Button
+          compact
+          label="This week"
+          onPress={() => setDateRange('week')}
+          variant={dateRange === 'week' ? 'primary' : 'secondaryDark'}
+        />
+        <Button
+          compact
+          label="30 days"
+          onPress={() => setDateRange('30d')}
+          variant={dateRange === '30d' ? 'primary' : 'secondaryDark'}
+        />
+        <Button
+          compact
+          label={sortOrder === 'desc' ? 'Newest' : 'Oldest'}
+          leadingIcon={sortOrder === 'desc' ? 'arrowDown' : 'arrowUp'}
+          onPress={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+          testID="history-sort-toggle"
+          variant="secondaryDark"
+        />
+      </View>
 
       <View style={styles.syncRow}>
         <Badge
@@ -262,17 +341,35 @@ export function ActivityHistoryScreen({
         <LoadingState message="Loading workouts..." />
       ) : items.length === 0 ? (
         <EmptyState
-          actionLabel={sportFilter === 'conflicts' ? 'Show all workouts' : 'Start a workout'}
+          actionLabel={hasActiveFilters ? 'Clear filters' : 'Start a workout'}
           description={
             sportFilter === 'conflicts'
               ? 'No unresolved conflicts right now.'
-              : sportFilter === 'all'
-                ? 'Nothing logged yet. Start your first workout.'
-                : `No ${formatSportLabel(sportFilter).toLowerCase()} workouts yet.`
+              : searchQuery.trim().length > 0
+                ? `No saved workouts match "${searchQuery.trim()}".`
+                : dateRange !== 'all'
+                  ? 'No workouts found in the selected date range.'
+                  : sportFilter === 'all'
+                    ? 'Nothing logged yet. Start your first workout.'
+                    : `No ${formatSportLabel(sportFilter).toLowerCase()} workouts yet.`
           }
-          icon={sportFilter === 'conflicts' ? 'check' : 'activity'}
-          onAction={sportFilter === 'conflicts' ? () => setSportFilter('all') : onOpenActivity}
-          title={sportFilter === 'conflicts' ? 'No conflicts' : 'No workouts yet'}
+          icon={sportFilter === 'conflicts' ? 'check' : searchQuery.trim() ? 'search' : 'activity'}
+          onAction={
+            hasActiveFilters
+              ? () => {
+                  setSportFilter('all');
+                  setSearchQuery('');
+                  setDateRange('all');
+                }
+              : onOpenActivity
+          }
+          title={
+            sportFilter === 'conflicts'
+              ? 'No conflicts'
+              : hasActiveFilters
+                ? 'No matching workouts'
+                : 'No workouts yet'
+          }
         />
       ) : (
         <View style={styles.list}>
@@ -354,6 +451,29 @@ const styles = StyleSheet.create({
   conflictBannerNote: {
     ...typography.caption,
     color: colors.textSecondary,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.input,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
+  },
+  searchInput: {
+    flex: 1,
+    ...typography.body,
+    color: colors.textPrimary,
+    paddingVertical: spacing.xs,
+  },
+  secondaryFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
   },
   filterScroll: {
     flexGrow: 0,

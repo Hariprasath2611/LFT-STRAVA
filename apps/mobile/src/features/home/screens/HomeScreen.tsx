@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import type { HomeSummaryResponse } from '@lft-strava/shared';
 import {
   Button,
   Icon,
@@ -7,6 +8,7 @@ import {
   ScreenContainer,
   type IconName,
 } from '../../../components';
+import { AnalyticsApi } from '../../../services/api/analyticsApi';
 import {
   colors,
   componentDimensions,
@@ -18,11 +20,24 @@ import {
 } from '../../../theme/tokens';
 import { useActivityData } from '../../activity/ActivityDataContext';
 import {
+  formatActivityDuration,
+  formatDistanceValue,
+  formatSportLabel,
+} from '../../activity/activityFormatters';
+import {
   countUnresolvedConflicts,
   formatConflictCountLabel,
 } from '../../activity/conflictPresentation';
 import { useAuth } from '../../auth/AuthContext';
 import { useAppPreferences } from '../../preferences/PreferencesContext';
+import {
+  computeHomeDashboardRollups,
+  formatActiveTimeCompact,
+  formatLatestWorkoutTimestamp,
+  formatWeeklyDistanceValue,
+  getLocalWeekBounds,
+  getNotificationBadgeCount,
+} from '../homeRollups';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const HERO_RUNNER_IMAGE = require('../../../../assets/hero-runner.png');
@@ -33,6 +48,7 @@ export interface HomeScreenProps {
   onOpenProfile: () => void;
   onOpenActivity: () => void;
   onOpenActivityHistory: () => void;
+  onOpenActivityDetail?: (activityId: string) => void;
   onOpenGoals: () => void;
   onOpenChallenges: () => void;
   onOpenConflicts?: () => void;
@@ -90,27 +106,105 @@ function OverviewRow({
  * - Zero fabricated stats or step counts.
  */
 export function HomeScreen({
+  onOpenNotifications,
   onOpenSettings,
   onOpenActivity,
   onOpenActivityHistory,
+  onOpenActivityDetail,
   onOpenGoals,
   onOpenChallenges,
   onOpenConflicts,
 }: HomeScreenProps): React.JSX.Element {
-  const { user, error } = useAuth();
-  const { activities, openConflicts, syncSummary, refresh } = useActivityData();
+  const { status, internalUserId, identityStatus, user, error, getApiClient } = useAuth();
+  const { activities, openConflicts, syncSummary, isOffline, refresh } = useActivityData();
   const { distanceUnit, reduceMotion } = useAppPreferences();
   const [refreshing, setRefreshing] = useState(false);
+  const [serverSummary, setServerSummary] = useState<HomeSummaryResponse | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const activeUserRef = useRef<string | null>(null);
+
+  const verifiedUserId =
+    status === 'authenticated' && identityStatus === 'verified' && internalUserId
+      ? internalUserId
+      : null;
 
   const firstName = user?.displayName?.split(/\s+/)[0] || 'Athlete';
-  const showOfflineBanner = Boolean(error && error.toLowerCase().includes('offline'));
-  const completedActivities = activities.filter((a) => a.status === 'completed');
+  const showOfflineBanner =
+    isOffline || Boolean(error && error.toLowerCase().includes('offline'));
   const unresolvedConflictCount = countUnresolvedConflicts(openConflicts);
   const ordinaryPendingCount = Math.max(0, syncSummary.totalUnsynced - syncSummary.conflict);
+  const notificationCount = getNotificationBadgeCount({
+    unresolvedConflictCount,
+    ordinaryPendingCount,
+  });
+
+  const localRollups = useMemo(
+    () => computeHomeDashboardRollups(activities),
+    [activities],
+  );
+
+  const fetchServerSummary = useCallback(async () => {
+    if (!verifiedUserId) {
+      setServerSummary(null);
+      setSummaryError(null);
+      return;
+    }
+    const requestUserId = verifiedUserId;
+    const bounds = getLocalWeekBounds();
+    try {
+      const api = new AnalyticsApi(getApiClient());
+      const res = await api.getHomeSummary({
+        weekStartUtc: bounds.weekStartUtc,
+        weekEndUtc: bounds.weekEndUtc,
+      });
+      if (activeUserRef.current !== requestUserId) {
+        return;
+      }
+      setServerSummary(res);
+      setSummaryError(null);
+    } catch {
+      if (activeUserRef.current !== requestUserId) {
+        return;
+      }
+      // Stay truthful: fall back cleanly to local rollups without hiding workouts.
+      setSummaryError('Showing local workout totals.');
+    }
+  }, [getApiClient, verifiedUserId]);
+
+  useEffect(() => {
+    activeUserRef.current = verifiedUserId;
+    setServerSummary(null);
+    setSummaryError(null);
+    if (verifiedUserId && !isOffline) {
+      void fetchServerSummary();
+    }
+  }, [fetchServerSummary, isOffline, verifiedUserId]);
+
+  // Prefer server summary only when online and no local uploads are pending; otherwise use local rollups.
+  const useServerRollups = Boolean(
+    serverSummary && !isOffline && ordinaryPendingCount === 0 && unresolvedConflictCount === 0,
+  );
+  const weeklyDistanceMeters = useServerRollups
+    ? serverSummary!.weeklyDistanceMeters
+    : localRollups.weeklyDistanceMeters;
+  const weeklyActiveSeconds = useServerRollups
+    ? serverSummary!.weeklyActiveSeconds
+    : localRollups.weeklyActiveSeconds;
+  const weeklyWorkoutCount = useServerRollups
+    ? serverSummary!.weeklyWorkoutCount
+    : localRollups.weeklyWorkoutCount;
+  const latestWorkout = localRollups.latestWorkout ?? serverSummary?.latestWorkout ?? null;
+  const canOpenLatestDetail = Boolean(
+    latestWorkout &&
+      onOpenActivityDetail &&
+      activities.some((a) => a.id === latestWorkout.id && a.deletedAtUtc === null),
+  );
 
   function handleRefresh(): void {
     setRefreshing(true);
-    void refresh().finally(() => setRefreshing(false));
+    void Promise.all([refresh(), verifiedUserId ? fetchServerSummary() : Promise.resolve()]).finally(
+      () => setRefreshing(false),
+    );
   }
 
   return (
@@ -133,16 +227,39 @@ export function HomeScreen({
         <Text style={styles.wordmark}>
           LFT-<Text style={styles.wordmarkAccent}>STRAVA</Text>
         </Text>
-        <Pressable
-          accessibilityLabel="Open settings"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onOpenSettings}
-          style={({ pressed }) => [styles.settingsBtn, pressed && styles.pressed]}
-          testID="home-settings-btn"
-        >
-          <Icon color={colors.textPrimary} name="settings" size={18} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel={
+              notificationCount > 0
+                ? `Notifications, ${notificationCount} unread`
+                : 'Notifications'
+            }
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onOpenNotifications}
+            style={({ pressed }) => [styles.settingsBtn, pressed && styles.pressed]}
+            testID="home-notifications-btn"
+          >
+            <Icon color={colors.textPrimary} name="bell" size={18} />
+            {notificationCount > 0 ? (
+              <View style={styles.bellBadge} testID="home-notifications-badge">
+                <Text style={styles.bellBadgeText}>
+                  {notificationCount > 9 ? '9+' : String(notificationCount)}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Open settings"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onOpenSettings}
+            style={({ pressed }) => [styles.settingsBtn, pressed && styles.pressed]}
+            testID="home-settings-btn"
+          >
+            <Icon color={colors.textPrimary} name="settings" size={18} />
+          </Pressable>
+        </View>
       </View>
 
       {/* Controlled Two-Line Condensed Italic Greeting */}
@@ -165,13 +282,15 @@ export function HomeScreen({
         <View style={styles.heroLeft}>
           <Text style={styles.heroEyebrow}>THIS WEEK</Text>
           <View style={styles.heroMetricRow}>
-            <Text style={styles.heroValue}>0.0</Text>
+            <Text style={styles.heroValue} testID="home-weekly-distance">
+              {formatWeeklyDistanceValue(weeklyDistanceMeters, distanceUnit)}
+            </Text>
             <Text style={styles.heroUnit}>{distanceUnit}</Text>
           </View>
           <Text style={styles.heroCount}>
-            {completedActivities.length === 0
-              ? 'No workouts logged yet'
-              : `${completedActivities.length} ${completedActivities.length === 1 ? 'workout' : 'workouts'} logged`}
+            {weeklyWorkoutCount === 0
+              ? 'No workouts this week'
+              : `${weeklyWorkoutCount} ${weeklyWorkoutCount === 1 ? 'workout' : 'workouts'} this week`}
           </Text>
         </View>
 
@@ -187,6 +306,10 @@ export function HomeScreen({
         </View>
       </View>
 
+      {summaryError && !showOfflineBanner ? (
+        <Text style={styles.rollupHint}>{summaryError}</Text>
+      ) : null}
+
       {/* Two Compact Side-by-Side Metric Cards */}
       <View style={styles.metricRow}>
         <View style={styles.metricCard}>
@@ -194,14 +317,18 @@ export function HomeScreen({
             <Icon color={colors.brandPrimary} name="clock" size={iconSizes.xs + 1} />
             <Text style={styles.metricLabel}>Active time</Text>
           </View>
-          <Text style={styles.metricValue}>—</Text>
+          <Text style={styles.metricValue} testID="home-weekly-active-time">
+            {formatActiveTimeCompact(weeklyActiveSeconds)}
+          </Text>
         </View>
         <View style={styles.metricCard}>
           <View style={styles.metricLabelRow}>
             <Icon color={colors.brandPrimary} name="activity" size={iconSizes.xs + 1} />
             <Text style={styles.metricLabel}>Workouts</Text>
           </View>
-          <Text style={styles.metricValue}>{completedActivities.length}</Text>
+          <Text style={styles.metricValue} testID="home-weekly-workouts">
+            {weeklyWorkoutCount}
+          </Text>
         </View>
       </View>
 
@@ -214,6 +341,45 @@ export function HomeScreen({
         testID="home-quick-start"
         variant="primary"
       />
+
+      {/* Latest Completed Workout Card */}
+      {latestWorkout ? (
+        <Pressable
+          accessibilityLabel={`Latest workout: ${latestWorkout.title}`}
+          accessibilityRole="button"
+          onPress={() => {
+            if (canOpenLatestDetail && onOpenActivityDetail) {
+              onOpenActivityDetail(latestWorkout.id);
+            } else {
+              onOpenActivityHistory();
+            }
+          }}
+          style={({ pressed }) => [styles.latestCard, pressed && styles.overviewRowPressed]}
+          testID="home-latest-workout-card"
+        >
+          <View style={styles.latestIconWrap}>
+            <Icon color={colors.brandPrimary} name={latestWorkout.sportType} size={20} />
+          </View>
+          <View style={styles.overviewText}>
+            <Text style={styles.latestEyebrow}>
+              LATEST · {formatSportLabel(latestWorkout.sportType).toUpperCase()}
+            </Text>
+            <Text numberOfLines={1} style={styles.overviewTitle}>
+              {latestWorkout.title || formatSportLabel(latestWorkout.sportType)}
+            </Text>
+            <Text numberOfLines={1} style={styles.overviewSubtitle}>
+              {formatLatestWorkoutTimestamp(latestWorkout.startedAtUtc)}
+              {latestWorkout.activeSeconds > 0
+                ? ` · ${formatActivityDuration(latestWorkout.activeSeconds)}`
+                : ''}
+              {latestWorkout.sportType !== 'gym' && latestWorkout.distanceMeters > 0
+                ? ` · ${formatDistanceValue(latestWorkout.distanceMeters, distanceUnit)}`
+                : ''}
+            </Text>
+          </View>
+          <Icon color={colors.textSecondary} name="chevronRight" size={18} />
+        </Pressable>
+      ) : null}
 
       {/* Compact Overview Section */}
       <View style={styles.section}>
@@ -292,6 +458,11 @@ const styles = StyleSheet.create({
   wordmarkAccent: {
     color: colors.brandPrimary,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   settingsBtn: {
     width: 34,
     height: 34,
@@ -301,6 +472,60 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: radii.pill,
+    backgroundColor: colors.brandPrimary,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: colors.bgCanvas,
+  },
+  bellBadgeText: {
+    fontFamily: fontFamilies.bodyBold,
+    fontSize: 9,
+    lineHeight: 11,
+    color: colors.textInverse,
+    fontVariant: ['tabular-nums'],
+  },
+  rollupHint: {
+    fontFamily: fontFamilies.bodyRegular,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: colors.textSecondary,
+    paddingHorizontal: 2,
+  },
+  latestCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceCard,
+    borderWidth: componentDimensions.cardBorderWidth,
+    borderColor: colors.borderSubtle,
+    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12,
+  },
+  latestIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: colors.brandTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  latestEyebrow: {
+    fontFamily: fontFamilies.bodySemiBold,
+    fontSize: 10.5,
+    lineHeight: 14,
+    letterSpacing: 0.6,
+    color: colors.brandPrimary,
   },
   pressed: {
     opacity: 0.78,
