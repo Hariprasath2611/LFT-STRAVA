@@ -241,6 +241,8 @@ export interface ActivityHistoryFilter {
   syncStatus?: ActivitySyncStatus;
   dateFrom?: string;
   dateTo?: string;
+  searchQuery?: string;
+  sortOrder?: 'desc' | 'asc';
   includeDeleted?: boolean;
   includeDiscarded?: boolean;
   limit?: number;
