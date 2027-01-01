@@ -17,6 +17,7 @@ export type IconName =
   | 'plus'
   | 'target'
   | 'lock'
+  | 'lockOpen'
   | 'wifiOff'
   | 'alert'
   | 'check'
@@ -77,6 +78,7 @@ const ICON_MAP: Record<IconName, IconMapping> = {
   search: { inactive: 'magnify' },
   target: { inactive: 'target' },
   lock: { inactive: 'lock-outline', active: 'lock' },
+  lockOpen: { inactive: 'lock-open-outline', active: 'lock-open' },
   wifiOff: { inactive: 'wifi-off' },
   alert: { inactive: 'alert-circle-outline', active: 'alert-circle' },
   check: { inactive: 'check' },
