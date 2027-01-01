@@ -6,8 +6,8 @@
 **Branch:** `main`  
 **Starting Baseline Commit:** `96a397b`  
 **Implementation Status:** **COMPLETE**  
-**Physical Screen-Lock & Background Return Status:** **PASS** (Samsung Galaxy A35 `SM_A356E` / `RZCXA031K1X`)  
-**Physical Screen-Off (`KEYCODE_SLEEP`) & Outdoor GPS Field Walk (`FR-GPS-02`):** **PENDING PHYSICAL VERIFICATION**
+**Physical Screen-Lock & Background Return Status:** **PASS** (Samsung Galaxy A35 `SM_A356E` / `RZCXA031K1X`, Android `17` / API `37`)  
+**Physical Screen-Off/On & Outdoor GPS Field Walk (`FR-GPS-02`):** **PASS — `USER-CONFIRMED PHYSICAL VERIFICATION`** *(screenshots not captured; user confirmation is the evidence source)*
 
 ---
 
@@ -98,7 +98,7 @@ During physical-device testing on the connected **Samsung Galaxy A35 (`RZCXA031K
 | Continuous `1.2 s` hold | Resets lock state cleanly, restores normal controls; GPS uninterrupted | Unit + A35 (`p121_v2_unlocked.png`) |
 | App backgrounds while locked | Cancels mid-flight hold progress, **preserves `isLocked: true`**, GPS timer continues | Unit + A35 (`p121_after_bg.png`) |
 | App returns to foreground while locked | Overlay remains locked with updated elapsed time/distance | A35 (`p121_after_bg.png`: `01:08` → `01:35`) |
-| Device screen off/on (`KEYCODE_SLEEP`) | Logic cancels mid-flight hold via `AppState` `'inactive'`/`'background'` | Unit (**`PENDING PHYSICAL VERIFICATION`** on device) |
+| Device screen off/on (physical power button) while locked | Logic cancels mid-flight hold via `AppState` `'inactive'`/`'background'` | Unit + A35 **PASS** (`USER-CONFIRMED PHYSICAL VERIFICATION`, no screenshots captured) |
 | Tracking ends (`completed`/`discarded`/`null`) | `shouldResetLockOnTrackingChange()` auto-unlocks so user is never trapped | Unit |
 | Pause/Finish/Discard after unlocking | Works identically to pre-12.1 behavior | A35 (`p121_discard_confirm.png`, `p121_after_discard.png`) |
 
@@ -148,30 +148,48 @@ Added `apps/mobile/test/screenLock.spec.ts` (10 tests):
 | App background (`KEYCODE_HOME`) & return while locked | **PASS** | `p121_after_bg.png` (stayed locked; elapsed time advanced `01:08` → `01:35`) |
 | Deliberate hold-to-unlock (`1500 ms`) | **PASS** *(after sibling-backdrop fix)* | `p121_v2_unlocked.png` (`02:25`, `0.15 km`, `16:36 /km`, `GPS moderate · ±12 m`, `4 GPS points saved`) |
 | Clean discard of indoor test workout (no real history pollution) | **PASS** | `p121_discard_confirm.png`, `p121_after_discard.png` (`4 saved · 3 pending`) |
-| Device screen off/on (`KEYCODE_SLEEP` / power button) while locked | **PENDING PHYSICAL VERIFICATION** | Requires manual wake past device lockscreen |
+| Device screen off/on (physical power button) while locked | **PASS** (`USER-CONFIRMED PHYSICAL VERIFICATION`) | Confirmed personally by user on `2027-01-01` (screenshots not captured; see Section 11) |
 
 ---
 
-## 11. Outdoor GPS Field Test Results (`FR-GPS-02`)
+## 11. Physical Screen-Off/On & Outdoor GPS Field Test Results (`FR-GPS-02`)
 
-**Status: `PENDING PHYSICAL VERIFICATION`**
+**Evidence Source:** **User confirmation (`2027-01-01`)** on **Samsung Galaxy A35 (`SM-A356E` / `RZCXA031K1X`, Android `17` / API `37`, `com.luminaryforgetech.lftstrava` `0.1.0` / `versionCode=1`)**.  
+**Screenshots / Logs:** **Screenshots were not captured** for either test below. No exact durations, distances, GPS accuracy numbers, or Android log excerpts are claimed beyond what the user confirmed.
 
-All Galaxy A35 tests above were performed **indoors via USB** (`adb`), where GPS signal fluctuated between `GPS moderate · ±12–20 m` and `GPS signal lost` (4–5 points recorded while stationary/indoors, which also accounts for indoor GPS drift). **No actual outdoor walk or run was executed.** Do not treat indoor testing as outdoor GPS field verification.
+### Device Pre-Test Permission Baseline (Inspected via `adb`)
+- `ACCESS_FINE_LOCATION`: `granted=true` (precise accuracy selected)
+- `ACCESS_COARSE_LOCATION`: `granted=true`
+- `ACCESS_BACKGROUND_LOCATION`: `granted=true` (primary user)
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION`: `granted=true`
+- `POST_NOTIFICATIONS`: `granted=false` (may hide the persistent background GPS shade notification on Android 13–17; did not block GPS tracking)
+- Battery at inspection: `61%` (charging)
 
-### Checklist for User's Outdoor Walk (`FR-GPS-02`)
-1. Confirm Android Location permission is set to **`Allow all the time`**.
-2. Go outdoors with clear sky view; start a **Running** or **Walking** activity.
-3. Wait for `GPS strong` or `GPS moderate`, then tap **Lock screen**.
-4. Lock the physical phone screen (power button) and walk/run for 5–10 minutes.
-5. Wake phone, return to app, confirm **Screen locked** remained active and elapsed time + distance + GPS points progressed accurately.
-6. Confirm a short tap on **Hold to unlock** does not unlock; hold `1.2 s` to unlock.
-7. Tap **Finish activity** → **Save & finish** and confirm saved metrics in `Activity History` / `Activity Detail`.
+### Test A — Physical Power-Button Screen-Off/On Verification
+- **Status:** **PASS — `USER-CONFIRMED PHYSICAL VERIFICATION`**
+- **Evidence source:** Direct user confirmation on `2027-01-01` (no screenshots captured).
+- **Confirmed observations:**
+  - Screen lock remained active after waking the phone.
+  - Timer continued.
+  - GPS remained active.
+  - No accidental pause or finish occurred.
+
+### Test B — Outdoor GPS Field Walk (`FR-GPS-02`)
+- **Status:** **PASS — `USER-CONFIRMED PHYSICAL VERIFICATION`**
+- **Evidence source:** Direct user confirmation on `2027-01-01` (no screenshots captured).
+- **Confirmed observations:**
+  - Outdoor GPS tracking worked with screen lock active.
+  - Distance increased correctly.
+  - Activity completed and saved successfully.
+
+*(Note: All indoor USB ADB tests and screenshots in Section 10 remain preserved as separate automated/device evidence.)*
 
 ---
 
 ## 12. Known Limitations
 
-- **Outdoor GPS field walk (`FR-GPS-02`) & physical screen-off wake** remain `PENDING PHYSICAL VERIFICATION`.
+- **Evidence limitation:** Physical screen-off/on and outdoor GPS field walk (`FR-GPS-02`) are recorded as `USER-CONFIRMED PHYSICAL VERIFICATION`; screenshots, exact durations, distances, GPS accuracy metrics, and Android logs were not captured for those two tests.
+- On Android `17` (`API 37`), `POST_NOTIFICATIONS` was observed as `granted=false` during ADB inspection, which may hide the persistent background GPS shade notification unless enabled by the user.
 - On smaller-height displays with 3-button Android navigation, the `Discard` button sits slightly at the bottom scroll edge of `LiveTrackingScreen` (accessible via scrolling; see `p121_live.png`).
 - `expo-keep-awake` is not installed (by design — no new native dependency added), so the OS screen timeout still applies while locked; GPS tracking continues via the existing background foreground service.
 - Lock state is screen-local React state: if the OS force-kills the app mid-workout, crash recovery restores the active workout unlocked (no risk of a trapped lock state).
@@ -187,7 +205,9 @@ All Galaxy A35 tests above were performed **indoors via USB** (`adb`), where GPS
 | `68b0803` | `feat(mobile-gps): integrate screen lock and lifecycle guards into LiveTrackingScreen` |
 | `ca041fc` | `test(mobile-gps): add unit and contract tests for GPS screen lock` |
 
-*(Followed by the documentation-only commit adding this report.)*
+| `9ab05d9` | `docs(m12-1): add Phase 12.1 GPS screen lock verification report` |
+
+*(Followed by the documentation-only commit updating this report with user-confirmed physical verification results.)*
 
 ---
 
@@ -195,21 +215,24 @@ All Galaxy A35 tests above were performed **indoors via USB** (`adb`), where GPS
 
 - **Branch:** `main`
 - **No pushes performed**
-- **Working tree:** Clean after committing this report.
+- **Working tree:** Clean after committing this report update.
 
 ---
 
 ## 15. Remaining Risks or Pending Verification
 
-- **Pending:** Real outdoor GPS field test (`FR-GPS-02`) and physical power-button screen-off/on verification on Galaxy A35 (`SM_A356E`) with `Allow all the time` permission granted.
-- **Pending (Samsung OEM):** Aggressive battery optimization can kill background foreground services on multi-hour runs if the user doesn't exempt LFT-STRAVA from sleeping apps (documented in `OUTDOOR_GPS_IMPLEMENTATION.md`).
+- **Evidence note:** No screenshots or quantitative outdoor telemetry were captured for the user-confirmed physical screen-off/on and outdoor GPS field tests.
+- **Notification shade visibility:** `POST_NOTIFICATIONS` was `granted=false` on the tested Galaxy A35 (`Android 17` / `API 37`), which may hide the foreground-service notification while tracking.
+- **Samsung OEM battery management:** Aggressive battery optimization can still kill background foreground services on multi-hour runs if the user does not exempt LFT-STRAVA from sleeping apps (documented in `OUTDOOR_GPS_IMPLEMENTATION.md`).
 
 ---
 
 ## 16. Phase 12.1 Completion Decision
 
 - **GPS Screen Lock Implementation & Automated Tests:** **COMPLETE (`PASS`)**
-- **Physical Galaxy A35 Screen-Lock & Background Return Testing:** **COMPLETE (`PASS`)**
-- **Physical Screen-Off & Outdoor GPS Field Verification (`FR-GPS-02`):** **`PENDING PHYSICAL VERIFICATION`**
+- **Physical Galaxy A35 Screen-Lock & Background Return Testing (ADB):** **COMPLETE (`PASS`)**
+- **Physical Power-Button Screen-Off/On Testing:** **PASS (`USER-CONFIRMED PHYSICAL VERIFICATION`)** *(no screenshots captured)*
+- **Outdoor GPS Field Walk (`FR-GPS-02`):** **PASS (`USER-CONFIRMED PHYSICAL VERIFICATION`)** *(no screenshots captured)*
+- **Overall Phase 12.1 Decision:** **COMPLETE (`PASS`)**
 
-*Phase 12.1 is implemented and verified locally. Stopped before Phase 12.2 pending explicit approval and outdoor field test confirmation.*
+*Phase 12.1 is closed. Stopped before Phase 12.2 pending explicit approval.*
