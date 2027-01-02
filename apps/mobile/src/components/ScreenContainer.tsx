@@ -6,7 +6,8 @@ import {
   type RefreshControlProps,
   type StyleProp,
   type ViewStyle,
-} from 'react-native';
+} 
+from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { colors, componentDimensions, spacing } from '../theme/tokens';
 
