@@ -57,9 +57,11 @@ export interface GymActivityDetailData {
 export interface SwimActivityDetailData {
   kind: 'swimming';
   activity: ActivityDomainRecord;
+  entryMode: 'live_timer' | 'manual' | null;
   poolLengthValue: number | null;
   poolLengthUnit: SwimPoolUnit | null;
   totalDurationSeconds: number;
+  recordedLapCount: number;
   laps: SwimLapEntry[];
   summary: SwimSessionSummary | null;
 }
@@ -198,6 +200,8 @@ function buildSwimDetail(
   activity: ActivityDomainRecord,
   swimSession: StoredSwimSession | null,
 ): SwimActivityDetailData {
+  const entryMode: 'live_timer' | 'manual' | null =
+    swimSession?.entryMode ?? activity.metadata.swimEntryMode ?? null;
   const poolLengthValue =
     swimSession?.poolLengthValue ?? activity.metadata.poolLengthValue ?? null;
   const poolLengthUnit =
@@ -205,16 +209,49 @@ function buildSwimDetail(
   const laps = swimSession
     ? [...swimSession.laps].sort((a, b) => a.lapNumber - b.lapNumber)
     : [];
+  const recordedLapCount =
+    laps.length > 0
+      ? laps.length
+      : typeof activity.metadata.lapCount === 'number' && activity.metadata.lapCount >= 0
+        ? activity.metadata.lapCount
+        : 0;
 
   let summary: SwimSessionSummary | null = null;
   if (poolLengthValue !== null && poolLengthUnit !== null) {
     try {
-      summary = computeSwimSummary({
-        poolLengthValue,
-        poolLengthUnit,
-        laps,
-        durationSeconds: activity.durationSeconds,
-      });
+      if (laps.length > 0) {
+        summary = computeSwimSummary({
+          poolLengthValue,
+          poolLengthUnit,
+          laps,
+          durationSeconds: activity.durationSeconds,
+        });
+      } else if (activity.distanceMeters > 0) {
+        const poolLengthMeters =
+          poolLengthUnit === 'yd' ? poolLengthValue * 0.9144 : poolLengthValue;
+        const safeDuration = Math.max(0, Math.round(activity.durationSeconds));
+        const totalYards = activity.distanceMeters / 0.9144;
+        summary = {
+          poolLengthValue,
+          poolLengthUnit,
+          poolLengthMeters,
+          completedLaps: recordedLapCount,
+          totalDistanceMeters: activity.distanceMeters,
+          durationSeconds: safeDuration,
+          averageLapDurationSeconds:
+            recordedLapCount > 0 && safeDuration > 0
+              ? Math.round((safeDuration / recordedLapCount) * 10) / 10
+              : null,
+          averagePaceSecPer100m:
+            safeDuration > 0
+              ? Math.round((safeDuration / (activity.distanceMeters / 100)) * 10) / 10
+              : null,
+          averagePaceSecPer100yd:
+            safeDuration > 0 && totalYards > 0
+              ? Math.round((safeDuration / (totalYards / 100)) * 10) / 10
+              : null,
+        };
+      }
     } catch {
       summary = null;
     }
@@ -223,9 +260,11 @@ function buildSwimDetail(
   return {
     kind: 'swimming',
     activity,
+    entryMode,
     poolLengthValue,
     poolLengthUnit,
     totalDurationSeconds: activity.durationSeconds,
+    recordedLapCount,
     laps,
     summary,
   };

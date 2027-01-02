@@ -42,7 +42,9 @@ import {
   computeSwimDistanceMeters,
   computeSwimSummary,
   validateLapDurationSeconds,
+  validateManualSwimInput,
   validatePoolLength,
+  type ManualSwimInput,
   type SwimLapEntry,
   type SwimSessionSummary,
 } from './swimmingDomain';
@@ -275,6 +277,107 @@ export class IndoorManualEngine implements IndoorManualActivityEngine {
     const snap = this.buildGymSnapshot();
     this.emit(snap);
     return snap;
+  }
+
+  /**
+   * Saves a quick manually entered swimming session without fabricating individual lap rows.
+   * Uses a stable `sessionUuid` as `clientActivityId` so retries after failure never duplicate records.
+   */
+  async saveManualSwimSession(
+    sessionUuid: string,
+    input: ManualSwimInput,
+  ): Promise<{ activityId: string; snapshot: LiveSwimSnapshot }> {
+    const validated = validateManualSwimInput(input);
+    const normalizedId = sessionUuid.trim().toLowerCase();
+    const clientActivityId = UUID_V4_REGEX.test(normalizedId)
+      ? normalizedId
+      : generateSecureUuid();
+
+    // Idempotent retry protection: if this clientActivityId was already saved, return it cleanly.
+    const existing = await this.activityRepo.getActivityByClientId(this.userId, clientActivityId);
+    const endedAt = this.nowUtc();
+    const endedIso = endedAt.toISOString();
+    const startedIso = new Date(endedAt.getTime() - validated.durationSeconds * 1000).toISOString();
+
+    const metadata: ActivityMetadata = {
+      poolLengthValue: validated.poolLengthValue,
+      poolLengthUnit: validated.poolLengthUnit,
+      lapCount: validated.lapCount,
+      swimEntryMode: 'manual',
+    };
+
+    let activityId: string;
+    if (existing) {
+      activityId = existing.id;
+    } else {
+      const created = await this.activityRepo.createActivity({
+        userId: this.userId,
+        clientActivityId,
+        sportType: 'swimming',
+        engineType: 'indoor_manual',
+        title: validated.title,
+        notes: validated.notes,
+        startedAtUtc: startedIso,
+        localTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        status: 'created',
+        metadata,
+      });
+      const active = await this.activityRepo.transitionStatus(
+        this.userId,
+        created.id,
+        'in_progress',
+        created.version,
+      );
+      await this.indoorRepo.upsertSwimSession(
+        sessionUuid,
+        active.id,
+        validated.poolLengthValue,
+        validated.poolLengthUnit,
+        'manual',
+      );
+      await this.activityRepo.completeActivity(this.userId, active.id, {
+        endedAtUtc: endedIso,
+        durationSeconds: validated.durationSeconds,
+        distanceMeters: validated.totalDistanceMeters,
+        metadata,
+        expectedVersion: active.version,
+      });
+      activityId = active.id;
+    }
+
+    const summary: SwimSessionSummary = {
+      poolLengthValue: validated.poolLengthValue,
+      poolLengthUnit: validated.poolLengthUnit,
+      poolLengthMeters: validated.poolLengthMeters,
+      completedLaps: validated.lapCount,
+      totalDistanceMeters: validated.totalDistanceMeters,
+      durationSeconds: validated.durationSeconds,
+      averageLapDurationSeconds:
+        validated.lapCount > 0
+          ? Math.round((validated.durationSeconds / validated.lapCount) * 10) / 10
+          : null,
+      averagePaceSecPer100m: validated.averagePaceSecPer100m,
+      averagePaceSecPer100yd: validated.averagePaceSecPer100yd,
+    };
+
+    return {
+      activityId,
+      snapshot: {
+        kind: 'swimming',
+        sessionUuid,
+        activityId,
+        title: validated.title,
+        status: 'completed',
+        elapsedSeconds: validated.durationSeconds,
+        pausedSeconds: 0,
+        poolLengthValue: validated.poolLengthValue,
+        poolLengthUnit: validated.poolLengthUnit,
+        poolLengthMeters: validated.poolLengthMeters,
+        entryMode: 'manual',
+        laps: [],
+        summary,
+      },
+    };
   }
 
   async startSwimSession(params: {

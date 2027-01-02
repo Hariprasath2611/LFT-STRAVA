@@ -1,8 +1,144 @@
-import type { SwimPoolUnit } from '@lft-strava/shared';
+import { EXERCISE_LIMITS, type SwimPoolUnit } from '@lft-strava/shared';
 
 export const METERS_PER_YARD = 0.9144;
 export const MIN_POOL_LENGTH = 5;
 export const MAX_POOL_LENGTH = 100;
+
+export type ManualSwimDistanceSource = 'laps' | 'distance';
+
+export interface ManualSwimInput {
+  poolLengthValue: number;
+  poolLengthUnit: SwimPoolUnit;
+  distanceSource: ManualSwimDistanceSource;
+  lapsInput?: string;
+  distanceInput?: string;
+  hoursInput?: string;
+  minutesInput?: string;
+  secondsInput?: string;
+  title?: string;
+  notes?: string;
+}
+
+export interface ValidatedManualSwim {
+  poolLengthValue: number;
+  poolLengthUnit: SwimPoolUnit;
+  poolLengthMeters: number;
+  lapCount: number;
+  totalDistanceMeters: number;
+  durationSeconds: number;
+  averagePaceSecPer100m: number | null;
+  averagePaceSecPer100yd: number | null;
+  title: string;
+  notes: string | null;
+}
+
+function parseOptionalWholeNumber(raw: string | undefined, label: string): number {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return 0;
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(`${label} must be a non-negative whole number.`);
+  }
+  const num = Number(trimmed);
+  if (!Number.isSafeInteger(num) || num < 0) {
+    throw new Error(`${label} must be a valid non-negative whole number.`);
+  }
+  return num;
+}
+
+/**
+ * Strictly validates a quick manual swim entry without fabricating individual lap records.
+ * Supports entering either total laps (deriving distance) or total distance directly.
+ */
+export function validateManualSwimInput(input: ManualSwimInput): ValidatedManualSwim {
+  const poolLengthMeters = validatePoolLength(input.poolLengthValue, input.poolLengthUnit);
+
+  const hours = parseOptionalWholeNumber(input.hoursInput, 'Hours');
+  const minutes = parseOptionalWholeNumber(input.minutesInput, 'Minutes');
+  const seconds = parseOptionalWholeNumber(input.secondsInput, 'Seconds');
+  if (minutes >= 60) {
+    throw new Error('Minutes must be between 0 and 59.');
+  }
+  if (seconds >= 60) {
+    throw new Error('Seconds must be between 0 and 59.');
+  }
+  const durationSeconds = hours * 3600 + minutes * 60 + seconds;
+  if (durationSeconds < EXERCISE_LIMITS.MIN_SWIM_MANUAL_DURATION_SECONDS) {
+    throw new Error(
+      `Duration must be at least ${EXERCISE_LIMITS.MIN_SWIM_MANUAL_DURATION_SECONDS} seconds.`,
+    );
+  }
+  if (durationSeconds > EXERCISE_LIMITS.MAX_SWIM_MANUAL_DURATION_SECONDS) {
+    throw new Error('Duration cannot exceed 24 hours.');
+  }
+
+  let lapCount: number;
+  let totalDistanceMeters: number;
+
+  if (input.distanceSource === 'laps') {
+    const rawLaps = (input.lapsInput ?? '').trim();
+    if (!rawLaps || !/^\d+$/.test(rawLaps)) {
+      throw new Error('Enter a valid whole number of laps.');
+    }
+    lapCount = Number(rawLaps);
+    if (lapCount < 1 || lapCount > EXERCISE_LIMITS.MAX_SWIM_MANUAL_LAPS) {
+      throw new Error(`Laps must be between 1 and ${EXERCISE_LIMITS.MAX_SWIM_MANUAL_LAPS}.`);
+    }
+    totalDistanceMeters = computeSwimDistanceMeters(
+      input.poolLengthValue,
+      input.poolLengthUnit,
+      lapCount,
+    );
+  } else {
+    const rawDist = (input.distanceInput ?? '').trim();
+    if (!rawDist || !/^\d+(\.\d{1,2})?$/.test(rawDist)) {
+      throw new Error(`Enter a valid positive distance in ${input.poolLengthUnit}.`);
+    }
+    const numericDist = Number(rawDist);
+    if (!Number.isFinite(numericDist) || numericDist <= 0) {
+      throw new Error('Total distance must be greater than zero.');
+    }
+    totalDistanceMeters =
+      Math.round(
+        (input.poolLengthUnit === 'yd' ? numericDist * METERS_PER_YARD : numericDist) * 100,
+      ) / 100;
+    if (totalDistanceMeters > EXERCISE_LIMITS.MAX_SWIM_MANUAL_DISTANCE_METERS) {
+      throw new Error('Total distance exceeds the maximum supported swim distance.');
+    }
+    lapCount = 0;
+  }
+
+  const averagePaceSecPer100m =
+    totalDistanceMeters > 0
+      ? Math.round((durationSeconds / (totalDistanceMeters / 100)) * 10) / 10
+      : null;
+  const totalYards = totalDistanceMeters / METERS_PER_YARD;
+  const averagePaceSecPer100yd =
+    totalYards > 0
+      ? Math.round((durationSeconds / (totalYards / 100)) * 10) / 10
+      : null;
+
+  const trimmedTitle = (input.title ?? '').trim();
+  if (trimmedTitle.length > 160) {
+    throw new Error('Session name must be 160 characters or fewer.');
+  }
+  const trimmedNotes = (input.notes ?? '').trim();
+  if (trimmedNotes.length > 2000) {
+    throw new Error('Notes must be 2000 characters or fewer.');
+  }
+
+  return {
+    poolLengthValue: input.poolLengthValue,
+    poolLengthUnit: input.poolLengthUnit,
+    poolLengthMeters,
+    lapCount,
+    totalDistanceMeters,
+    durationSeconds,
+    averagePaceSecPer100m,
+    averagePaceSecPer100yd,
+    title: trimmedTitle || 'Manual swim',
+    notes: trimmedNotes || null,
+  };
+}
 
 export interface PoolLengthPreset {
   label: string;

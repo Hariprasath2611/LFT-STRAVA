@@ -1,6 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { SwimPoolUnit } from '@lft-strava/shared';
+import type {
+  ExerciseCategory,
+  ExerciseEquipmentType,
+  SwimPoolUnit,
+} from '@lft-strava/shared';
+import { createExercisesApi } from '../../services/api/exercisesApi';
+import { logger } from '../../services/logger';
 import { generateSecureUuid } from '../../services/random';
+import type { LocalCustomExerciseRecord } from '../../services/storage/localCustomExerciseRepository';
+import { syncCustomExercises } from '../../services/sync/customExerciseSync';
 import { useActivityData } from '../activity/ActivityDataContext';
 import { useAuth } from '../auth/AuthContext';
 import type { StarterExercise } from './exerciseCatalog';
@@ -11,14 +19,26 @@ import {
   type LiveIndoorSnapshot,
   type LiveSwimSnapshot,
 } from './indoorManualEngine';
+import type { ManualSwimInput } from './swimmingDomain';
+
+export interface CreateCustomExerciseInput {
+  name: string;
+  category: ExerciseCategory;
+  equipmentType: ExerciseEquipmentType;
+  defaultBodyweight?: boolean;
+}
 
 export interface IndoorActivityContextValue {
   snapshot: LiveIndoorSnapshot | null;
   lastCompletedSummary: LiveIndoorSnapshot | null;
+  customExercises: LocalCustomExerciseRecord[];
   isBusy: boolean;
   error: string | null;
   clearError: () => void;
   clearSummary: () => void;
+  loadCustomExercises: () => Promise<LocalCustomExerciseRecord[]>;
+  createCustomExercise: (input: CreateCustomExerciseInput) => Promise<LocalCustomExerciseRecord>;
+  syncCustomExercisesNow: () => Promise<void>;
   startGymWorkout: (title?: string) => Promise<LiveGymSnapshot>;
   startSwimSession: (params: {
     poolLengthValue: number;
@@ -26,6 +46,10 @@ export interface IndoorActivityContextValue {
     title?: string;
     entryMode?: 'live_timer' | 'manual';
   }) => Promise<LiveSwimSnapshot>;
+  saveManualSwimSession: (
+    sessionUuid: string,
+    input: ManualSwimInput,
+  ) => Promise<{ activityId: string; snapshot: LiveSwimSnapshot }>;
   restoreSession: (sessionUuid: string) => Promise<LiveIndoorSnapshot | null>;
   addExercise: (starter: StarterExercise) => Promise<void>;
   removeExercise: (exerciseRowId: string) => Promise<void>;
@@ -53,7 +77,7 @@ export function IndoorActivityProvider({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const { internalUserId, identityStatus } = useAuth();
+  const { internalUserId, identityStatus, getApiClient } = useAuth();
   const { getRepositories, refresh } = useActivityData();
   const engineRef = useRef<IndoorManualEngine | null>(null);
   const engineUserRef = useRef<string | null>(null);
@@ -61,31 +85,102 @@ export function IndoorActivityProvider({
 
   const [snapshot, setSnapshot] = useState<LiveIndoorSnapshot | null>(null);
   const [lastCompletedSummary, setLastCompletedSummary] = useState<LiveIndoorSnapshot | null>(null);
+  const [customExercises, setCustomExercises] = useState<LocalCustomExerciseRecord[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const verifiedUserId =
+    identityStatus === 'verified' && internalUserId ? internalUserId : null;
+
   const ensureEngine = useCallback(async (): Promise<IndoorManualEngine> => {
-    if (identityStatus !== 'verified' || !internalUserId) {
+    if (!verifiedUserId) {
       throw new Error(
         'Connect to the internet once to verify your account before recording an indoor workout.',
       );
     }
-    if (engineRef.current && engineUserRef.current === internalUserId) {
+    if (engineRef.current && engineUserRef.current === verifiedUserId) {
       return engineRef.current;
     }
 
     unsubRef.current?.();
     const { activityRepo, indoorRepo } = await getRepositories();
     const engine = new IndoorManualEngine({
-      userId: internalUserId,
+      userId: verifiedUserId,
       activityRepo,
       indoorRepo,
     });
     unsubRef.current = engine.subscribe((next) => setSnapshot(next));
     engineRef.current = engine;
-    engineUserRef.current = internalUserId;
+    engineUserRef.current = verifiedUserId;
     return engine;
-  }, [getRepositories, identityStatus, internalUserId]);
+  }, [getRepositories, verifiedUserId]);
+
+  const loadCustomExercises = useCallback(async (): Promise<LocalCustomExerciseRecord[]> => {
+    if (!verifiedUserId) {
+      setCustomExercises([]);
+      return [];
+    }
+    const { customExerciseRepo } = await getRepositories();
+    const rows = await customExerciseRepo.listByUser(verifiedUserId);
+    setCustomExercises(rows);
+    return rows;
+  }, [getRepositories, verifiedUserId]);
+
+  const syncCustomExercisesNow = useCallback(async (): Promise<void> => {
+    if (!verifiedUserId) {
+      return;
+    }
+    try {
+      const { customExerciseRepo } = await getRepositories();
+      await syncCustomExercises({
+        userId: verifiedUserId,
+        repo: customExerciseRepo,
+        api: createExercisesApi(getApiClient()),
+      });
+      const updated = await customExerciseRepo.listByUser(verifiedUserId);
+      setCustomExercises(updated);
+    } catch (err) {
+      logger.warn('Unable to sync custom exercises right now', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }, [getApiClient, getRepositories, verifiedUserId]);
+
+  const createCustomExercise = useCallback(
+    async (input: CreateCustomExerciseInput): Promise<LocalCustomExerciseRecord> => {
+      if (!verifiedUserId) {
+        throw new Error('Sign in and verify your account before creating custom exercises.');
+      }
+      const { customExerciseRepo } = await getRepositories();
+      const created = await customExerciseRepo.createLocal({
+        id: generateSecureUuid(),
+        userId: verifiedUserId,
+        name: input.name,
+        category: input.category,
+        equipmentType: input.equipmentType,
+        defaultBodyweight: input.defaultBodyweight,
+      });
+      const rows = await customExerciseRepo.listByUser(verifiedUserId);
+      setCustomExercises(rows);
+      // Best-effort non-blocking server push; failure leaves row saved locally as pending/failed.
+      void syncCustomExercisesNow();
+      return created;
+    },
+    [getRepositories, syncCustomExercisesNow, verifiedUserId],
+  );
+
+  // Load persisted local custom exercises whenever the verified user changes.
+  useEffect(() => {
+    if (!verifiedUserId) {
+      setCustomExercises([]);
+      return;
+    }
+    void loadCustomExercises().catch((err) => {
+      logger.warn('Failed to load local custom exercises', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }, [loadCustomExercises, verifiedUserId]);
 
   // Lightweight 1 Hz UI display tick only when workout active or rest timer running.
   const shouldTick =
@@ -128,10 +223,14 @@ export function IndoorActivityProvider({
     () => ({
       snapshot,
       lastCompletedSummary,
+      customExercises,
       isBusy,
       error,
       clearError: () => setError(null),
       clearSummary: () => setLastCompletedSummary(null),
+      loadCustomExercises,
+      createCustomExercise,
+      syncCustomExercisesNow,
       startGymWorkout: async (title) => {
         setLastCompletedSummary(null);
         const snap = await runAction((e) => e.startGymWorkout(generateSecureUuid(), title));
@@ -145,6 +244,12 @@ export function IndoorActivityProvider({
         );
         await refresh();
         return snap;
+      },
+      saveManualSwimSession: async (sessionUuid, input) => {
+        const res = await runAction((e) => e.saveManualSwimSession(sessionUuid, input));
+        setLastCompletedSummary(res.snapshot);
+        await refresh();
+        return res;
       },
       restoreSession: async (sessionUuid) => {
         setLastCompletedSummary(null);
@@ -213,7 +318,18 @@ export function IndoorActivityProvider({
         await refresh();
       },
     }),
-    [error, isBusy, lastCompletedSummary, refresh, runAction, snapshot],
+    [
+      createCustomExercise,
+      customExercises,
+      error,
+      isBusy,
+      lastCompletedSummary,
+      loadCustomExercises,
+      refresh,
+      runAction,
+      snapshot,
+      syncCustomExercisesNow,
+    ],
   );
 
   return (

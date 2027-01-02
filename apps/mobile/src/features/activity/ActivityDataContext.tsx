@@ -14,9 +14,12 @@ import { logger } from '../../services/logger';
 import { ConflictRepository } from '../../services/storage/conflictRepository';
 import { LocalActivityDetailRepository } from '../../services/storage/localActivityDetailRepository';
 import { LocalActivityRepository } from '../../services/storage/localActivityRepository';
+import { LocalCustomExerciseRepository } from '../../services/storage/localCustomExerciseRepository';
 import { LocalGpsPointRepository } from '../../services/storage/localGpsPointRepository';
 import { LocalIndoorRepository } from '../../services/storage/localIndoorRepository';
 import { openLocalDatabase, type SqliteExecutor } from '../../services/storage/sqlite';
+import { createExercisesApi } from '../../services/api/exercisesApi';
+import { syncCustomExercises } from '../../services/sync/customExerciseSync';
 import { ActivityDetailHydrationService } from '../../services/sync/activityDetailHydrationService';
 import { ActivityPullSyncService } from '../../services/sync/activityPullSyncService';
 import { ActivitySyncApi } from '../../services/sync/activitySyncApi';
@@ -77,6 +80,7 @@ export interface ActivityDataContextValue {
     gpsPointRepo: LocalGpsPointRepository;
     indoorRepo: LocalIndoorRepository;
     syncQueueRepo: SyncQueueRepository;
+    customExerciseRepo: LocalCustomExerciseRepository;
   }>;
 }
 
@@ -94,6 +98,7 @@ export function ActivityDataProvider({
   const indoorRepoRef = useRef<LocalIndoorRepository | null>(null);
   const syncQueueRepoRef = useRef<SyncQueueRepository | null>(null);
   const conflictRepoRef = useRef<ConflictRepository | null>(null);
+  const customExerciseRepoRef = useRef<LocalCustomExerciseRepository | null>(null);
   const coordinatorRef = useRef<SyncCoordinator | null>(null);
   const openPromiseRef = useRef<Promise<{
     activityRepo: LocalActivityRepository;
@@ -101,6 +106,7 @@ export function ActivityDataProvider({
     indoorRepo: LocalIndoorRepository;
     syncQueueRepo: SyncQueueRepository;
     conflictRepo: ConflictRepository;
+    customExerciseRepo: LocalCustomExerciseRepository;
   }> | null>(null);
   const coordinatorPromiseRef = useRef<Promise<SyncCoordinator> | null>(null);
   const syncNowPromiseRef = useRef<Promise<void> | null>(null);
@@ -128,13 +134,15 @@ export function ActivityDataProvider({
     indoorRepo: LocalIndoorRepository;
     syncQueueRepo: SyncQueueRepository;
     conflictRepo: ConflictRepository;
+    customExerciseRepo: LocalCustomExerciseRepository;
   }> => {
     if (
       repoRef.current &&
       gpsRepoRef.current &&
       indoorRepoRef.current &&
       syncQueueRepoRef.current &&
-      conflictRepoRef.current
+      conflictRepoRef.current &&
+      customExerciseRepoRef.current
     ) {
       return {
         activityRepo: repoRef.current,
@@ -142,6 +150,7 @@ export function ActivityDataProvider({
         indoorRepo: indoorRepoRef.current,
         syncQueueRepo: syncQueueRepoRef.current,
         conflictRepo: conflictRepoRef.current,
+        customExerciseRepo: customExerciseRepoRef.current,
       };
     }
     if (!openPromiseRef.current) {
@@ -153,12 +162,21 @@ export function ActivityDataProvider({
           const indoorRepo = new LocalIndoorRepository(db);
           const syncQueueRepo = new SyncQueueRepository(db);
           const conflictRepo = new ConflictRepository(db);
+          const customExerciseRepo = new LocalCustomExerciseRepository(db);
           repoRef.current = activityRepo;
           gpsRepoRef.current = gpsPointRepo;
           indoorRepoRef.current = indoorRepo;
           syncQueueRepoRef.current = syncQueueRepo;
           conflictRepoRef.current = conflictRepo;
-          return { activityRepo, gpsPointRepo, indoorRepo, syncQueueRepo, conflictRepo };
+          customExerciseRepoRef.current = customExerciseRepo;
+          return {
+            activityRepo,
+            gpsPointRepo,
+            indoorRepo,
+            syncQueueRepo,
+            conflictRepo,
+            customExerciseRepo,
+          };
         })
         .catch((error) => {
           openPromiseRef.current = null;
@@ -214,6 +232,7 @@ export function ActivityDataProvider({
       indoorRepoRef.current = null;
       syncQueueRepoRef.current = null;
       conflictRepoRef.current = null;
+      customExerciseRepoRef.current = null;
       coordinatorRef.current = null;
       openPromiseRef.current = null;
       coordinatorPromiseRef.current = null;
@@ -280,7 +299,21 @@ export function ActivityDataProvider({
         setSyncSummary(report.summary);
         setIsOffline(report.offlinePaused);
         setLastSyncError(report.lastError);
-        const { activityRepo, conflictRepo } = await ensureRepositories();
+        const { activityRepo, conflictRepo, customExerciseRepo } = await ensureRepositories();
+        // Best-effort custom exercise catalog sync isolated from activity sync outcome.
+        if (!report.offlinePaused) {
+          try {
+            await syncCustomExercises({
+              userId,
+              repo: customExerciseRepo,
+              api: createExercisesApi(getApiClient()),
+            });
+          } catch (exErr) {
+            logger.warn('Custom exercise sync skipped', {
+              error: exErr instanceof Error ? exErr.message : String(exErr),
+            });
+          }
+        }
         const [rows, conflicts] = await Promise.all([
           activityRepo.listActivities(userId),
           conflictRepo.listConflicts(userId, { status: ['open', 'resolving'] }),
@@ -299,7 +332,7 @@ export function ActivityDataProvider({
 
     syncNowPromiseRef.current = promise;
     return promise;
-  }, [ensureCoordinator, ensureRepositories, verifiedUserId]);
+  }, [ensureCoordinator, ensureRepositories, getApiClient, verifiedUserId]);
 
   const retrySyncForActivity = useCallback(
     async (activityId: string): Promise<void> => {

@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatDurationSeconds, type MassUnit } from '@lft-strava/shared';
 import {
   Badge,
@@ -26,8 +27,11 @@ import { useAppPreferences } from '../../preferences/PreferencesContext';
 import { useIndoorActivity } from '../IndoorActivityContext';
 import {
   EXERCISE_CATEGORIES,
+  EXERCISE_EQUIPMENT_TYPES,
   filterStarterExercises,
+  mergeExerciseCatalog,
   type ExerciseCategory,
+  type ExerciseEquipmentType,
 } from '../exerciseCatalog';
 import {
   REST_TIMER_PRESETS_SECONDS,
@@ -42,14 +46,18 @@ export interface GymWorkoutScreenProps {
 }
 
 export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const { gymMassUnit, reduceMotion } = useAppPreferences();
   const {
     snapshot,
     lastCompletedSummary,
+    customExercises,
     isBusy,
     error,
     clearError,
     clearSummary,
+    loadCustomExercises,
+    createCustomExercise,
     addExercise,
     removeExercise,
     reorderExercise,
@@ -70,6 +78,13 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<ExerciseCategory | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customCategory, setCustomCategory] = useState<ExerciseCategory>('Chest');
+  const [customEquipment, setCustomEquipment] = useState<ExerciseEquipmentType>('dumbbell');
+  const [customBodyweight, setCustomBodyweight] = useState(false);
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [creatingCustom, setCreatingCustom] = useState(false);
   const [confirmMode, setConfirmMode] = useState<'none' | 'finish' | 'discard'>('none');
   const [setEditor, setSetEditor] = useState<{
     exerciseRowId: string;
@@ -94,9 +109,14 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
     return () => sub.remove();
   }, [snapshot]);
 
+  const fullCatalog = useMemo(
+    () => mergeExerciseCatalog(customExercises),
+    [customExercises],
+  );
+
   const catalogMatches = useMemo(
-    () => filterStarterExercises(selectedCategory, searchQuery),
-    [selectedCategory, searchQuery],
+    () => filterStarterExercises(selectedCategory, searchQuery, fullCatalog),
+    [fullCatalog, selectedCategory, searchQuery],
   );
 
   // Completed summary view
@@ -201,6 +221,38 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
       setSetEditor(null);
     } catch (err) {
       setSetFormError(err instanceof Error ? err.message : 'Invalid set values.');
+    }
+  }
+
+  async function handleCreateCustomExercise(): Promise<void> {
+    if (creatingCustom) return;
+    setCustomError(null);
+    setCreatingCustom(true);
+    try {
+      const created = await createCustomExercise({
+        name: customName,
+        category: customCategory,
+        equipmentType: customBodyweight ? 'bodyweight' : customEquipment,
+        defaultBodyweight: customBodyweight,
+      });
+      await addExercise({
+        id: created.id,
+        name: created.name,
+        category: created.category,
+        equipmentType: created.equipmentType,
+        defaultBodyweight: created.defaultBodyweight,
+        isCustom: true,
+        syncStatus: created.syncStatus,
+      });
+      setCustomName('');
+      setCustomBodyweight(false);
+      setCustomError(null);
+      setCreateOpen(false);
+      setLibraryOpen(false);
+    } catch (err) {
+      setCustomError(err instanceof Error ? err.message : 'Unable to create custom exercise.');
+    } finally {
+      setCreatingCustom(false);
     }
   }
 
@@ -422,44 +474,172 @@ export function GymWorkoutScreen({ onExit }: GymWorkoutScreenProps): React.JSX.E
       </View>
 
       {/* Exercise Library Modal */}
-      <Modal animationType="slide" onRequestClose={() => setLibraryOpen(false)} transparent visible={libraryOpen}>
+      <Modal
+        animationType="slide"
+        onRequestClose={() => {
+          setCreateOpen(false);
+          setLibraryOpen(false);
+        }}
+        onShow={() => {
+          void loadCustomExercises().catch(() => undefined);
+        }}
+        transparent
+        visible={libraryOpen}
+      >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <ScreenHeader onBack={() => setLibraryOpen(false)} title="Exercise library" />
-            <TextInput
-              onChangeText={setSearchQuery}
-              placeholder="Search exercises..."
-              placeholderTextColor={colors.textSecondary}
-              style={styles.searchInput}
-              value={searchQuery}
+          <View
+            style={[
+              styles.modalSheet,
+              { paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.md) },
+            ]}
+          >
+            <ScreenHeader
+              onBack={() => {
+                if (createOpen) {
+                  setCreateOpen(false);
+                  setCustomError(null);
+                } else {
+                  setLibraryOpen(false);
+                }
+              }}
+              title={createOpen ? 'New custom exercise' : 'Exercise library'}
             />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
-              {(['All', ...EXERCISE_CATEGORIES] as const).map((cat) => (
+
+            {createOpen ? (
+              <ScrollView contentContainerStyle={styles.createForm} keyboardShouldPersistTaps="handled">
+                <TextField
+                  editable={!creatingCustom}
+                  label="Exercise name"
+                  maxLength={120}
+                  onChangeText={(val) => {
+                    setCustomName(val);
+                    if (customError) setCustomError(null);
+                  }}
+                  placeholder="e.g. Bulgarian Split Squat"
+                  testID="custom-exercise-name-input"
+                  value={customName}
+                />
+                <Text style={styles.metaLabel}>Muscle group</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
+                  {EXERCISE_CATEGORIES.map((cat) => (
+                    <Button
+                      compact
+                      disabled={creatingCustom}
+                      key={cat}
+                      label={cat}
+                      onPress={() => setCustomCategory(cat)}
+                      style={styles.catBtn}
+                      variant={customCategory === cat ? 'primary' : 'secondaryDark'}
+                    />
+                  ))}
+                </ScrollView>
+                <Text style={styles.metaLabel}>Equipment</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
+                  {EXERCISE_EQUIPMENT_TYPES.map((eq) => (
+                    <Button
+                      compact
+                      disabled={creatingCustom}
+                      key={eq}
+                      label={eq}
+                      onPress={() => {
+                        setCustomEquipment(eq);
+                        setCustomBodyweight(eq === 'bodyweight');
+                      }}
+                      style={styles.catBtn}
+                      variant={customEquipment === eq ? 'primary' : 'secondaryDark'}
+                    />
+                  ))}
+                </ScrollView>
                 <Button
                   compact
-                  key={cat}
-                  label={cat}
-                  onPress={() => setSelectedCategory(cat)}
-                  style={styles.catBtn}
-                  variant={selectedCategory === cat ? 'primary' : 'secondaryDark'}
+                  disabled={creatingCustom}
+                  label={customBodyweight ? 'Bodyweight: Yes' : 'Bodyweight: No'}
+                  onPress={() => setCustomBodyweight((prev) => !prev)}
+                  variant={customBodyweight ? 'secondaryOutline' : 'secondaryDark'}
                 />
-              ))}
-            </ScrollView>
-            <ScrollView style={styles.exerciseListScroll}>
-              {catalogMatches.map((item) => (
-                <Pressable
-                  key={item.id}
+                {customError ? (
+                  <Card style={styles.errorCard}>
+                    <Text style={styles.errorText}>{customError}</Text>
+                  </Card>
+                ) : null}
+                <Text style={styles.metaLabel}>
+                  Saved offline immediately and synced when connected.
+                </Text>
+                <Button
+                  label="Create & add to workout"
+                  leadingIcon="plus"
+                  loading={creatingCustom}
+                  onPress={() => void handleCreateCustomExercise()}
+                  testID="custom-exercise-save-btn"
+                  variant="primary"
+                />
+              </ScrollView>
+            ) : (
+              <>
+                <TextInput
+                  onChangeText={setSearchQuery}
+                  placeholder="Search exercises..."
+                  placeholderTextColor={colors.textSecondary}
+                  style={styles.searchInput}
+                  testID="exercise-search-input"
+                  value={searchQuery}
+                />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
+                  {(['All', ...EXERCISE_CATEGORIES] as const).map((cat) => (
+                    <Button
+                      compact
+                      key={cat}
+                      label={cat}
+                      onPress={() => setSelectedCategory(cat)}
+                      style={styles.catBtn}
+                      variant={selectedCategory === cat ? 'primary' : 'secondaryDark'}
+                    />
+                  ))}
+                </ScrollView>
+                <Button
+                  compact
+                  label="Create custom exercise"
+                  leadingIcon="plus"
                   onPress={() => {
-                    void addExercise(item);
-                    setLibraryOpen(false);
+                    setCustomError(null);
+                    setCustomName(searchQuery.trim());
+                    setCreateOpen(true);
                   }}
-                  style={styles.catalogRow}
-                >
-                  <Text style={styles.cardTitle}>{item.name}</Text>
-                  <Badge label={item.category} tone="neutral" />
-                </Pressable>
-              ))}
-            </ScrollView>
+                  testID="open-create-custom-exercise"
+                  variant="secondaryOutline"
+                />
+                <ScrollView style={styles.exerciseListScroll}>
+                  {catalogMatches.map((item) => (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => {
+                        void addExercise(item);
+                        setLibraryOpen(false);
+                      }}
+                      style={styles.catalogRow}
+                    >
+                      <View style={styles.catalogTextCol}>
+                        <Text style={styles.cardTitle}>{item.name}</Text>
+                        {item.isCustom ? (
+                          <Text style={styles.metaLabel}>
+                            Custom ·{' '}
+                            {item.syncStatus === 'synced'
+                              ? 'Synced'
+                              : item.syncStatus === 'failed'
+                                ? 'Sync failed'
+                                : 'Pending sync'}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Badge
+                        label={item.category}
+                        tone={item.isCustom ? 'brand' : 'neutral'}
+                      />
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -609,6 +789,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.borderSubtle,
   },
+  catalogTextCol: { flex: 1, gap: 2, paddingRight: spacing.sm },
+  createForm: { gap: spacing.sm, paddingBottom: spacing.lg },
   modalBackdropCenter: {
     flex: 1,
     backgroundColor: colors.surfaceOverlay,

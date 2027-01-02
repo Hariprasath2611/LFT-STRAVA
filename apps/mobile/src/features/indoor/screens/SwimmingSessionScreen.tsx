@@ -63,17 +63,32 @@ export function SwimmingSessionScreen({ onExit }: SwimmingSessionScreenProps): R
         ? formatSwimPace(sum.averagePaceSecPer100yd, 'yd')
         : formatSwimPace(sum.averagePaceSecPer100m, 'm');
 
+    const isManual = lastCompletedSummary.entryMode === 'manual';
     return (
       <ScreenContainer motif="topo" reduceMotion={reduceMotion} scroll>
         <ScreenHeader
           eyebrow="Saved"
-          subtitle="Added to your activity history."
+          rightSlot={
+            <Badge
+              label={isManual ? 'Manual entry' : 'Live timer'}
+              tone={isManual ? 'info' : 'brand'}
+            />
+          }
+          subtitle={
+            isManual
+              ? 'Added to your activity history without individual lap splits.'
+              : 'Added to your activity history.'
+          }
           title="Swim complete"
         />
         <View style={styles.grid}>
           <Card style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Completed laps</Text>
-            <Text style={styles.metricValue}>{sum.completedLaps}</Text>
+            <Text style={styles.metricLabel}>
+              {isManual ? 'Reported laps' : 'Completed laps'}
+            </Text>
+            <Text style={styles.metricValue}>
+              {isManual && sum.completedLaps === 0 ? '—' : sum.completedLaps}
+            </Text>
           </Card>
           <Card style={styles.metricCard}>
             <Text style={styles.metricLabel}>Distance</Text>

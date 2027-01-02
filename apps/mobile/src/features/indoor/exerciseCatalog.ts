@@ -1,74 +1,64 @@
-export const EXERCISE_CATEGORIES = [
-  'Chest',
-  'Back',
-  'Shoulders',
-  'Arms',
-  'Legs',
-  'Core',
-  'Full body',
-] as const;
+import {
+  EXERCISE_CATEGORIES,
+  EXERCISE_EQUIPMENT_TYPES,
+  STANDARD_EXERCISE_CATALOG,
+  filterExerciseCatalogItems,
+  type ExerciseCategory,
+  type ExerciseEquipmentType,
+} from '@lft-strava/shared';
+import type {
+  CustomExerciseSyncStatus,
+  LocalCustomExerciseRecord,
+} from '../../services/storage/localCustomExerciseRepository';
 
-export type ExerciseCategory = (typeof EXERCISE_CATEGORIES)[number];
+export { EXERCISE_CATEGORIES, EXERCISE_EQUIPMENT_TYPES };
+export type { ExerciseCategory, ExerciseEquipmentType };
 
 export interface StarterExercise {
   id: string;
   name: string;
   category: ExerciseCategory;
+  equipmentType?: ExerciseEquipmentType;
   defaultBodyweight: boolean;
+  isCustom?: boolean;
+  syncStatus?: CustomExerciseSyncStatus;
+  lastError?: string | null;
 }
 
 /**
- * Extensible local starter exercise catalog (not an exhaustive exercise database).
- * Organized into the seven core categories for quick offline workout logging.
+ * Re-exported from `@lft-strava/shared` so Mobile and API share one canonical
+ * set of 16 standard exercises with zero duplication.
  */
-export const STARTER_EXERCISE_CATALOG: readonly StarterExercise[] = [
-  // Chest
-  { id: 'ex-bench-press', name: 'Bench Press', category: 'Chest', defaultBodyweight: false },
-  { id: 'ex-push-ups', name: 'Push-ups', category: 'Chest', defaultBodyweight: true },
-  {
-    id: 'ex-incline-db-press',
-    name: 'Incline Dumbbell Press',
-    category: 'Chest',
-    defaultBodyweight: false,
-  },
-  // Back
-  { id: 'ex-lat-pulldown', name: 'Lat Pulldown', category: 'Back', defaultBodyweight: false },
-  { id: 'ex-seated-cable-row', name: 'Seated Cable Row', category: 'Back', defaultBodyweight: false },
-  // Shoulders
-  { id: 'ex-shoulder-press', name: 'Shoulder Press', category: 'Shoulders', defaultBodyweight: false },
-  { id: 'ex-lateral-raises', name: 'Lateral Raises', category: 'Shoulders', defaultBodyweight: false },
-  // Arms
-  { id: 'ex-bicep-curls', name: 'Bicep Curls', category: 'Arms', defaultBodyweight: false },
-  { id: 'ex-triceps-pushdown', name: 'Triceps Pushdown', category: 'Arms', defaultBodyweight: false },
-  // Legs
-  { id: 'ex-squats', name: 'Squats', category: 'Legs', defaultBodyweight: false },
-  { id: 'ex-lunges', name: 'Lunges', category: 'Legs', defaultBodyweight: true },
-  { id: 'ex-leg-press', name: 'Leg Press', category: 'Legs', defaultBodyweight: false },
-  // Core
-  { id: 'ex-plank', name: 'Plank', category: 'Core', defaultBodyweight: true },
-  { id: 'ex-crunches', name: 'Crunches', category: 'Core', defaultBodyweight: true },
-  // Full body
-  { id: 'ex-burpees', name: 'Burpees', category: 'Full body', defaultBodyweight: true },
-  {
-    id: 'ex-kettlebell-swing',
-    name: 'Kettlebell Swing',
-    category: 'Full body',
-    defaultBodyweight: false,
-  },
-] as const;
+export const STARTER_EXERCISE_CATALOG: readonly StarterExercise[] =
+  STANDARD_EXERCISE_CATALOG.map((ex) => ({
+    id: ex.id,
+    name: ex.name,
+    category: ex.category,
+    equipmentType: ex.equipmentType,
+    defaultBodyweight: ex.defaultBodyweight,
+    isCustom: false,
+  }));
+
+export function mergeExerciseCatalog(
+  customExercises: readonly LocalCustomExerciseRecord[],
+): StarterExercise[] {
+  const customItems: StarterExercise[] = customExercises.map((ex) => ({
+    id: ex.id,
+    name: ex.name,
+    category: ex.category,
+    equipmentType: ex.equipmentType,
+    defaultBodyweight: ex.defaultBodyweight,
+    isCustom: true,
+    syncStatus: ex.syncStatus,
+    lastError: ex.lastError,
+  }));
+  return [...STARTER_EXERCISE_CATALOG, ...customItems];
+}
 
 export function filterStarterExercises(
   category: ExerciseCategory | 'All',
   query = '',
+  catalog: readonly StarterExercise[] = STARTER_EXERCISE_CATALOG,
 ): StarterExercise[] {
-  const normalized = query.trim().toLowerCase();
-  return STARTER_EXERCISE_CATALOG.filter((ex) => {
-    if (category !== 'All' && ex.category !== category) {
-      return false;
-    }
-    if (normalized && !ex.name.toLowerCase().includes(normalized)) {
-      return false;
-    }
-    return true;
-  });
+  return filterExerciseCatalogItems(catalog, { category, query });
 }

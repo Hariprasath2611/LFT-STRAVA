@@ -212,6 +212,15 @@ export function SwimmingDetailSection({
 
   return (
     <View style={styles.section}>
+      {detail.entryMode ? (
+        <View style={styles.modeRow}>
+          <Badge
+            label={detail.entryMode === 'manual' ? 'Manual entry' : 'Live timer'}
+            tone={detail.entryMode === 'manual' ? 'info' : 'brand'}
+          />
+        </View>
+      ) : null}
+
       <View style={styles.metricsGrid}>
         <MetricTile
           label="Pool length"
@@ -222,8 +231,12 @@ export function SwimmingDetailSection({
           }
         />
         <MetricTile
-          label="Completed laps"
-          value={String(detail.summary?.completedLaps ?? detail.laps.length)}
+          label={detail.entryMode === 'manual' ? 'Reported laps' : 'Completed laps'}
+          value={
+            detail.recordedLapCount > 0 || detail.laps.length > 0
+              ? String(detail.recordedLapCount)
+              : '—'
+          }
         />
         <MetricTile label="Total distance" value={distanceStr} />
         <MetricTile
@@ -244,9 +257,13 @@ export function SwimmingDetailSection({
 
       {detail.laps.length === 0 ? (
         <EmptyState
-          description="No laps logged for this swim."
+          description={
+            detail.entryMode === 'manual'
+              ? 'Entered manually without individual lap splits.'
+              : 'No laps logged for this swim.'
+          }
           icon="swimming"
-          title="No laps"
+          title={detail.entryMode === 'manual' ? 'Manual swim session' : 'No laps'}
         />
       ) : (
         <Card style={styles.infoCard}>
@@ -267,6 +284,7 @@ export function SwimmingDetailSection({
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
+  modeRow: { flexDirection: 'row', alignItems: 'center' },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
