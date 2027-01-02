@@ -275,6 +275,7 @@ export class ActivitySyncRepository extends BaseRepository {
         userId,
         ex.exerciseName,
         ex.category,
+        ex.exerciseCatalogId,
         executor,
       );
 
@@ -337,9 +338,27 @@ export class ActivitySyncRepository extends BaseRepository {
     userId: string,
     exerciseName: string,
     muscleGroup: string,
+    preferredCatalogId?: string,
     executor?: QueryExecutor,
   ): Promise<string> {
     const trimmedName = exerciseName.trim().slice(0, 120);
+    const isUuidV4 =
+      typeof preferredCatalogId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        preferredCatalogId,
+      );
+
+    if (isUuidV4) {
+      const byId = await this.execute<{ id: string; owner_user_id: string | null }>(
+        `SELECT id, owner_user_id FROM exercises_catalog WHERE id = $1 LIMIT 1`,
+        [preferredCatalogId],
+        executor,
+      );
+      if (byId.rows[0] && byId.rows[0].owner_user_id === userId) {
+        return byId.rows[0].id;
+      }
+    }
+
     const existing = await this.execute<{ id: string }>(
       `SELECT id FROM exercises_catalog
        WHERE COALESCE(owner_user_id, '00000000-0000-0000-0000-000000000000'::UUID) = $1::UUID
@@ -351,6 +370,20 @@ export class ActivitySyncRepository extends BaseRepository {
     if (existing.rows[0]) {
       return existing.rows[0].id;
     }
+
+    if (isUuidV4) {
+      const inserted = await this.execute<{ id: string }>(
+        `INSERT INTO exercises_catalog (id, owner_user_id, name, muscle_group, equipment_type)
+         VALUES ($1, $2, $3, $4, 'other')
+         ON CONFLICT (COALESCE(owner_user_id, '00000000-0000-0000-0000-000000000000'::UUID), lower(name))
+         DO UPDATE SET muscle_group = EXCLUDED.muscle_group
+         RETURNING id`,
+        [preferredCatalogId, userId, trimmedName, muscleGroup.trim().slice(0, 64) || 'Full body'],
+        executor,
+      );
+      return inserted.rows[0]!.id;
+    }
+
     const inserted = await this.execute<{ id: string }>(
       `INSERT INTO exercises_catalog (owner_user_id, name, muscle_group, equipment_type)
        VALUES ($1, $2, $3, 'other')
@@ -371,11 +404,13 @@ export class ActivitySyncRepository extends BaseRepository {
       poolLengthMeters: number;
       entryMode: 'live_timer' | 'manual';
       totalDistanceMeters: number;
+      lapCount?: number;
       avgPaceSecPer100m: number | null;
       laps: readonly SyncSwimLapDto[];
     },
     executor?: QueryExecutor,
   ): Promise<{ persistedLapCount: number; updatedAtUtc: Date }> {
+    const storedLapCount = input.lapCount ?? input.laps.length;
     await this.execute(
       `INSERT INTO swim_sessions (
          activity_id, pool_length_value, pool_length_unit, pool_length_meters,
@@ -394,7 +429,7 @@ export class ActivitySyncRepository extends BaseRepository {
         input.poolLengthValue,
         input.poolLengthUnit,
         input.poolLengthMeters,
-        input.laps.length,
+        storedLapCount,
         input.entryMode,
         input.avgPaceSecPer100m,
       ],

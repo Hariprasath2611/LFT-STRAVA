@@ -1,5 +1,13 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { ExercisesController } from './exercises.controller';
+import { ExercisesRepository } from './exercises.repository';
+import { ExercisesService } from './exercises.service';
 
-/** Boundary placeholder — Indoor Gym manual workout sessions (exercises, sets, reps, weights). Not implemented in Milestone 01. */
-@Module({})
+@Module({
+  imports: [AuthModule],
+  controllers: [ExercisesController],
+  providers: [ExercisesRepository, ExercisesService],
+  exports: [ExercisesRepository, ExercisesService],
+})
 export class WorkoutsModule {}

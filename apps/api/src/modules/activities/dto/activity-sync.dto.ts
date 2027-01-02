@@ -280,6 +280,18 @@ export class SyncSwimDetailsDto {
   @IsIn(['live_timer', 'manual'])
   entryMode!: 'live_timer' | 'manual';
 
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2000)
+  manualLapCount?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100000)
+  manualDistanceMeters?: number | null;
+
   @IsArray()
   @ArrayMaxSize(SYNC_LIMITS.MAX_SWIM_LAPS)
   @ValidateNested({ each: true })

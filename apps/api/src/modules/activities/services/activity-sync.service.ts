@@ -923,7 +923,22 @@ export class ActivitySyncService {
           ? dto.poolLengthValue * METERS_PER_YARD
           : dto.poolLengthValue) * 10000,
       ) / 10000;
-    const totalDistanceMeters = Math.round(dto.laps.length * poolLengthMeters * 100) / 100;
+
+    // For manual swims with zero fabricated lap rows, preserve explicitly submitted
+    // manual lap count and/or manual total distance instead of wiping distance to 0.
+    let storedLapCount = dto.laps.length;
+    let totalDistanceMeters = Math.round(dto.laps.length * poolLengthMeters * 100) / 100;
+    if (dto.entryMode === 'manual' && dto.laps.length === 0) {
+      if (typeof dto.manualLapCount === 'number' && dto.manualLapCount >= 0) {
+        storedLapCount = dto.manualLapCount;
+      }
+      if (typeof dto.manualDistanceMeters === 'number' && dto.manualDistanceMeters > 0) {
+        totalDistanceMeters = Math.round(dto.manualDistanceMeters * 100) / 100;
+      } else if (storedLapCount > 0) {
+        totalDistanceMeters = Math.round(storedLapCount * poolLengthMeters * 100) / 100;
+      }
+    }
+
     const avgPaceSecPer100m =
       totalDistanceMeters > 0 && activity.elapsed_seconds > 0
         ? Math.round((activity.elapsed_seconds / (totalDistanceMeters / 100)) * 10) / 10
@@ -939,6 +954,7 @@ export class ActivitySyncService {
           poolLengthMeters,
           entryMode: dto.entryMode,
           totalDistanceMeters,
+          lapCount: storedLapCount,
           avgPaceSecPer100m,
           laps: orderedLaps,
         },
