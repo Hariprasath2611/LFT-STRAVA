@@ -46,9 +46,9 @@ describe('Phase 11.3: SQLite v8 preferences, offline sync, conflicts & kg/lb pre
     let db = openNodeSqliteAdapter(dbFile);
     try {
       expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8,
+        1, 2, 3, 4, 5, 6, 7, 8, 9,
       ]);
-      expect(await getSqliteMigrationVersion(db)).toBe(8);
+      expect(await getSqliteMigrationVersion(db)).toBe(9);
       expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([]);
 
       // CHECK constraints reject invalid enum values

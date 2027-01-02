@@ -20,8 +20,8 @@ describe('Real SQLite activity migrations, repository, sync queue & restart reco
     const db = openNodeSqliteAdapter(':memory:');
     try {
       expect(await getSqliteMigrationVersion(db)).toBe(0);
-      expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-      expect(await getSqliteMigrationVersion(db)).toBe(8);
+      expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(await getSqliteMigrationVersion(db)).toBe(9);
       // Re-running is a no-op
       expect(await runSqliteMigrations(db, ACTIVITY_SQLITE_MIGRATIONS)).toEqual([]);
 
