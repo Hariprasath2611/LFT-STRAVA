@@ -486,4 +486,36 @@ export const ACTIVITY_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         WHERE dirty = 1;
     `,
   },
+  {
+    version: 9,
+    name: '009_local_custom_exercises',
+    // Purely additive migration (v1-v8 untouched).
+    // Stores user-created custom gym exercises offline with stable RFC 4122 UUID v4 IDs,
+    // dirty tracking, and explicit sync status for idempotent background synchronization.
+    upSql: `
+      CREATE TABLE IF NOT EXISTS local_custom_exercises (
+        id                 TEXT PRIMARY KEY NOT NULL,
+        user_id            TEXT NOT NULL,
+        name               TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+        muscle_group       TEXT NOT NULL CHECK (length(trim(muscle_group)) BETWEEN 1 AND 64),
+        equipment_type     TEXT NOT NULL DEFAULT 'other'
+                           CHECK (equipment_type IN ('barbell', 'dumbbell', 'machine', 'cable', 'bodyweight', 'other')),
+        is_bodyweight      INTEGER NOT NULL DEFAULT 0 CHECK (is_bodyweight IN (0, 1)),
+        sync_status        TEXT NOT NULL DEFAULT 'pending'
+                           CHECK (sync_status IN ('pending', 'synced', 'failed')),
+        dirty              INTEGER NOT NULL DEFAULT 1 CHECK (dirty IN (0, 1)),
+        last_error         TEXT,
+        created_at_utc     TEXT NOT NULL,
+        updated_at_utc     TEXT NOT NULL,
+        last_synced_at_utc TEXT
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_local_custom_exercises_user_name
+        ON local_custom_exercises (user_id, lower(trim(name)));
+
+      CREATE INDEX IF NOT EXISTS ix_local_custom_exercises_user_dirty
+        ON local_custom_exercises (user_id, dirty)
+        WHERE dirty = 1;
+    `,
+  },
 ];

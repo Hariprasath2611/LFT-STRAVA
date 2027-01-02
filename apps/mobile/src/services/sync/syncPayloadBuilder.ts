@@ -137,11 +137,23 @@ export function buildSwimDetailsPayload(
   const orderedLaps = session
     ? [...session.laps].sort((a, b) => a.lapNumber - b.lapNumber)
     : [];
+  const entryMode = session?.entryMode ?? 'manual';
+  const isManualNoLaps = entryMode === 'manual' && orderedLaps.length === 0;
 
   return {
     poolLengthValue,
     poolLengthUnit,
-    entryMode: session?.entryMode ?? 'manual',
+    entryMode,
+    ...(isManualNoLaps
+      ? {
+          manualLapCount:
+            typeof activity.metadata.lapCount === 'number' && activity.metadata.lapCount >= 0
+              ? activity.metadata.lapCount
+              : 0,
+          manualDistanceMeters:
+            activity.distanceMeters > 0 ? activity.distanceMeters : null,
+        }
+      : {}),
     laps: orderedLaps.map((lap) => ({
       lapNumber: lap.lapNumber,
       lapDurationSeconds: lap.lapDurationSeconds,
