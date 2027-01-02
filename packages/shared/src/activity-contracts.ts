@@ -159,6 +159,7 @@ export interface ActivityMetadata {
   poolLengthValue?: number | null;
   poolLengthUnit?: 'm' | 'yd' | null;
   lapCount?: number | null;
+  swimEntryMode?: 'live_timer' | 'manual' | null;
   // Gym summary counts
   exerciseCount?: number | null;
   setCount?: number | null;

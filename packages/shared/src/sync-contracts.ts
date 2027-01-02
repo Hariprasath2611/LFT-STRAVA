@@ -244,6 +244,10 @@ export interface SyncSwimDetailsRequest {
   poolLengthValue: number;
   poolLengthUnit: SwimPoolUnit;
   entryMode: 'live_timer' | 'manual';
+  /** Optional explicit lap count when `entryMode === 'manual'` and no individual laps are fabricated. */
+  manualLapCount?: number | null;
+  /** Optional explicit total distance (meters) when `entryMode === 'manual'` and `laps` is empty. */
+  manualDistanceMeters?: number | null;
   laps: SyncSwimLapDto[];
 }
 

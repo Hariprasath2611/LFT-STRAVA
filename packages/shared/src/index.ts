@@ -9,4 +9,5 @@ export * from './privacy-contracts';
 export * from './analytics-contracts';
 export * from './sync-contracts';
 export * from './conflict-contracts';
+export * from './exercise-contracts';
 export * from './units';
